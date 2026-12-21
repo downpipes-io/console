@@ -12,6 +12,24 @@ versioned independently in the `downpipe` repository's archive format specificat
 identifier is a key-derivation label rather than a name, so a stale copy of it here does
 not misname anything, it describes keys that derive to different bytes.
 
+## [0.2.11] - 2026-12-22
+
+### Changed
+
+- The console supports engine 0.3.13. The demo names 0.3.12 as the engine release before it.
+- Notification rules can select the Update unconfirmed event, a warning raised when the engine cannot confirm an update it kept. It has its own label in the rule picker and the severity catalogue.
+- The cost presets for Cloudflare R2 and Amazon S3 Standard carry a 10 November 2026 price check date and name the published list each is taken from.
+- With Require Approver on, revoking a member's sign-in factors or deleting a member's passkey shows as waiting for a second approver rather than as an error. The held change appears in the change list as "Revoke a member's sign-in factors" or "Revoke a member's passkey".
+- The Notifications introduction and the empty states of Channels and Rules say that the default rule sends every alert that can reach critical severity, and stale-backup alerts.
+- A session started with the shared admin token does not start a passkey prompt for an action that needs a recent sign-in. Once the session is older than five minutes, the screen says the action did not run and asks for a new sign-in with the token.
+- Zone settings and zone WAF rulesets are captured and verified, and a restore lists them as not re-applied in-console. The restore screen hint names DNS, page rules, account rulesets and firewall access rules as the surfaces it re-applies, and the demo shows zone rulesets out of band.
+
+### Dependencies
+
+- glob 14.0.9 and minimatch 11.0.13 in the build tooling, set through scoped npm `overrides` entries.
+- Vite 8.1.7 in the build tooling, set through an npm `overrides` entry, with semver 6.3.2 and 7.8.6.
+- cross-spawn 7.1.2 and ws 8.23.2 in the build tooling.
+
 ## [0.2.10] - 2026-10-25
 
 ### Added
@@ -705,6 +723,7 @@ Its changes ship in the 0.2.6 release.
 - Stray `coverage/` output that had been tracked in version control despite the ignore
   rule.
 
+[0.2.11]: https://github.com/downpipes-io/console/releases/tag/v0.2.11
 [0.2.10]: https://github.com/downpipes-io/console/releases/tag/v0.2.10
 [0.2.9]: https://github.com/downpipes-io/console/releases/tag/v0.2.9
 [0.2.8]: https://github.com/downpipes-io/console/releases/tag/v0.2.8

@@ -5,12 +5,12 @@
 // clearly secondary to the one-click release apply). It collects the SAME one-shot deploy token (held only
 // in the local for the call, never stored) and drives the SAME live flow as Update now, so a console-only
 // apply still gets the chunk preload + the post-apply build check, and an engine-only apply still settles.
+// Both rollback buttons confirm through confirmEngineRollback, which names the target and binds it.
 
 import { h } from "../../lib/dom.ts";
 import { goSignedOut } from "../../lib/nav.ts";
 import { isUnauthorised } from "../../lib/errors.ts";
 import { field, validateForm } from "../../components/field.ts";
-import { confirmModal } from "../../components/modal.ts";
 import { toast } from "../../components/toast.ts";
 import {
   renderUpdateSteps,
@@ -94,9 +94,9 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
   // Per-component ROLLBACK for the two deployable components. The engine is the authority on whether a
   // recorded target exists (it answers no-target honestly), so both render whenever the map names the
   // component. A confirm gate mirrors the standalone rollback control: with a token pasted, one click must
-  // never fire a re-deploy. The ENGINE rollback goes through the SAME paired-rollback pre-flight the
-  // standalone control uses (confirmEngineRollback, best-effort, never a blocker); the CONSOLE
-  // rollback needs no such pre-flight: console rollback alone is always the safe direction, no plan read.
+  // never fire a re-deploy. Both go through the standalone control's pre-flight (confirmEngineRollback,
+  // best-effort): the dialog names the target and the request carries it back, so a moved target is refused,
+  // not deployed. A console plan never reports paired (console alone is the safe direction): target line only.
   for (const id of ["engine", "console"] as const) {
     if (updates.components?.[id] === undefined) continue;
     const label = componentLabel(id);
@@ -108,12 +108,9 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
           title: `Roll back the ${label.toLowerCase()}`,
           body: `Roll the ${label.toLowerCase()} back to its previous version? This re-deploys the prior ${label.toLowerCase()} code; your data and recovery are unaffected.`,
         };
-        const okToRun =
-          id === "engine"
-            ? await confirmEngineRollback(engine, { ...confirmOpts, components: ["engine"] })
-            : await confirmModal({ ...confirmOpts, confirmLabel: "Roll back", variant: "danger" });
-        if (!okToRun) return;
-        withToken((token) => rollbackComponent(engine, out, token, id, reload, restoreFocus));
+        const decision = await confirmEngineRollback(engine, { ...confirmOpts, components: [id] });
+        if (!decision.confirmed) return;
+        withToken((token) => rollbackComponent(engine, out, token, id, reload, restoreFocus, decision.expectToVersion));
       })();
     });
     buttons.push(rbBtn);
@@ -129,11 +126,11 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
 // engine line keeps the canary wording (standaloneRollbackOutcomeLine); the console line speaks reload
 // instead (consoleRollbackOutcomeLine). An engine revert re-renders the section (the running version
 // changed); a console revert leaves the outcome + reload note standing.
-async function rollbackComponent(engine: EngineClient, out: HTMLElement, token: string, id: UpdateComponentId, reload: () => void, restoreFocus: () => void): Promise<void> {
+async function rollbackComponent(engine: EngineClient, out: HTMLElement, token: string, id: UpdateComponentId, reload: () => void, restoreFocus: () => void, expectToVersion?: string): Promise<void> {
   const heading = h("p", { style: "color:var(--text)" }, `Rolling the ${componentLabel(id).toLowerCase()} back to its previous version…`);
   out.replaceChildren(heading);
   try {
-    const res = await engine.rollbackUpdate(token, [id]);
+    const res = await engine.rollbackUpdate(token, [id], expectToVersion);
     heading.textContent = id === "console" ? consoleRollbackOutcomeLine(res) : standaloneRollbackOutcomeLine(res);
     out.appendChild(renderUpdateSteps(res.steps));
     if (id === "engine" && (res.outcome === "reverted" || res.outcome === "reverted-unverified")) {

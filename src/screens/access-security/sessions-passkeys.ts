@@ -11,6 +11,7 @@ import { isUnauthorised, classifyError, forbiddenClass } from "../../lib/errors.
 import { field, validateForm } from "../../components/field.ts";
 import { confirmModal } from "../../components/modal.ts";
 import { toast } from "../../components/toast.ts";
+import { surfacePendingChange } from "../../lib/pending-change-toast.ts";
 import { skeletonRows, emptyState } from "../../components/feedback.ts";
 import { blockError, sessionEnded, refusalText } from "../../components/error-view.ts";
 import { relativeTime } from "../../lib/format.ts";
@@ -241,7 +242,8 @@ function passkeyList(engine: EngineClient, creds: PasskeyCredentialSummary[], re
       revokeBtn.disabled = true;
       try {
         const res = await engine.deletePasskeyCredential(c.credentialId);
-        if (res.deleted) toast({ message: "Passkey revoked." });
+        if (res.status === "pending") surfacePendingChange("passkey revoke");
+        else if (res.value.deleted) toast({ message: "Passkey revoked." });
         else toast({ message: "That passkey was already gone.", tone: "info" });
         reload();
       } catch (err) {

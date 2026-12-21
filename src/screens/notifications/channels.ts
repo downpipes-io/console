@@ -89,7 +89,7 @@ function renderChannelsTable(engine: EngineClient, rows: NotifyChannel[], reload
     wrap.appendChild(
       emptyState({
         title: "No channels yet",
-        body: "Add a channel so alerts have somewhere to go. When you add a channel and no rule exists yet, a default rule turns on failure (critical) and stale (warning) alerts; success stays off, available via a digest.",
+        body: "Add a channel so alerts have somewhere to go. When you add one and no rule exists yet, a default rule turns on every alert that can reach critical severity, plus stale-backup alerts; success stays off, available via a digest.",
         ...(writeGate ? { action: { label: "Add a channel", onClick: () => openChannelForm(engine, null, reload) } } : {}),
       }),
     );

@@ -180,7 +180,7 @@ import { pendingUpdateBody } from "../src/screens/licence/update-pending-body.ts
 // renders the pending card, and the one the dead "ramped" outcome made unreachable) is proven to fire.
 import { rampSection } from "../src/screens/licence/update-ramp.ts";
 import { rollbackControl } from "../src/screens/licence/rollback.ts";
-import { confirmEngineRollback } from "../src/screens/licence/update-rollback-confirm.ts";
+import { confirmEngineRollback, rollbackTargetLine } from "../src/screens/licence/update-rollback-confirm.ts";
 // can() is the engine's capability model the console mirrors; we assert keys.ceremony (the update gate) is
 // OWNER-ONLY, the same gate the licence activation control uses, proving the owner-gating is real.
 import { can } from "../src/lib/identity.ts";
@@ -552,7 +552,7 @@ function thrown(body: string): string {
 // no console change could ever satisfy.
 //
 // So the engine-composed assertions are gated on the engine actually being there, and validate-licence.ts is
-// now in validate:workspace:chain, which runs under REQUIRE_ENGINE=1 in the Cross-repo gates job. There the
+// now in validate:workspace:chain, which runs under REQUIRE_ENGINE=1 in a checkout that has the engine. There the
 // skip branch above exits 1 rather than skipping, so this section is mandatory in the one job that has an
 // engine to compose from. Section 5b below needs no engine and still runs everywhere.
 if (routerSrc !== null && licenceSrc !== null) {
@@ -2933,7 +2933,7 @@ async function openConfirmSurface(): Promise<HTMLElement | null> {
   ok("the exact paired line is shown BEFORE the token is spent", surface !== null && textOf(surface).includes(PAIRED_ROLLBACK_LINE));
   const cancelBtn = surface ? buttonsOf(surface).find((b) => b.text === "Cancel") : undefined;
   cancelBtn?.click();
-  eq("Cancel resolves false (nothing proceeds)", await decision, false);
+  eq("Cancel resolves false (nothing proceeds)", (await decision).confirmed, false);
 }
 
 // 31b. paired:false -> the plain confirm, WITHOUT the paired line; Confirm resolves true.
@@ -2944,7 +2944,13 @@ async function openConfirmSurface(): Promise<HTMLElement | null> {
   ok("the plain confirm body renders (no paired line)", surface !== null && !textOf(surface).includes(PAIRED_ROLLBACK_LINE));
   const rollBtn = surface ? buttonsOf(surface).find((b) => b.text === "Roll back") : undefined;
   rollBtn?.click();
-  eq("Roll back resolves true", await decision, true);
+  const d = await decision;
+  eq("Roll back resolves true", d.confirmed, true);
+  ok("31b the confirm NAMES the target the plan resolved (no release recorded: named by what it was)", surface !== null && textOf(surface).includes(rollbackTargetLine("engine", null, false)));
+  // This plan carries no guardsTarget: an engine without the stale-target guard ignores expectToVersion, so the
+  // dialog must not promise that a moved target is refused.
+  ok("31b a plan without guardsTarget promises no refusal (an engine without the guard would deploy a moved target)", surface !== null && !textOf(surface).includes("nothing is deployed"));
+  eq("31b the confirmed target is handed back for the request to carry", d.expectToVersion, "0.1.0");
 }
 
 // 31c. BEST-EFFORT: an older engine (rollbackPlan throws, e.g. the ordinary token-required refusal) degrades
@@ -2956,7 +2962,9 @@ async function openConfirmSurface(): Promise<HTMLElement | null> {
   ok("an older engine (plan read throws) still opens the plain confirm, no error surfaced", surface !== null && !textOf(surface).includes(PAIRED_ROLLBACK_LINE));
   const rollBtn = surface ? buttonsOf(surface).find((b) => b.text === "Roll back") : undefined;
   rollBtn?.click();
-  eq("still resolves true on confirm (never blocked by the failed plan read)", await decision, true);
+  const d = await decision;
+  eq("still resolves true on confirm (never blocked by the failed plan read)", d.confirmed, true);
+  ok("31c with no plan there is no target to name and none to bind", d.expectToVersion === undefined && surface !== null && !textOf(surface).includes("This puts back"));
 }
 
 // 31c2. The standalone rollback token hint carries the Secrets Store caveat the apply flow carries: the engine's
@@ -3042,6 +3050,56 @@ async function openConfirmSurface(): Promise<HTMLElement | null> {
   confirmBtn?.click();
   await flushAsync();
   eq("31f the toast states no version, never the deploy id", readLastToastMsg(), "Rolled back.");
+}
+
+// 31g. THE CONFIRM NAMES THE TARGET AND BINDS IT. The standalone control's dialog names the release the
+// plan's target was applied as (never the Cloudflare version id), and the rollback it fires carries the id as
+// expectToVersion, so the engine refuses (409, nothing deployed) if its recorded known-good moved after the
+// operator saw it. A malformed plan target is neither named nor sent; a toRelease that is not a release is not
+// shown.
+{
+  const uuid = "8e2dcc0c-8071-429f-aff6-2c79d48c185e";
+  let sent: unknown[] | null = null;
+  const engine = {
+    rollbackPlan: () => Promise.resolve({ outcome: "dry-run", toVersion: uuid, toRelease: "0.3.11", guardsTarget: true, steps: [] } as StandaloneRollbackResult),
+    rollbackUpdate: (...args: unknown[]) => {
+      sent = args;
+      return Promise.resolve({ outcome: "reverted", toVersion: uuid, steps: [] } as StandaloneRollbackResult);
+    },
+  } as unknown as EngineClient;
+  const card = rollbackControl(engine, { urgent: false }, () => {});
+  const tokenInput = qs(card, "#update-rollback-token") as unknown as { value: string } | null;
+  if (tokenInput) tokenInput.value = "tok";
+  buttonsOf(card).find((b) => b.text === "Roll back to the previous version")?.click();
+  const surface = await openConfirmSurface();
+  ok("31g the standalone confirm names the target by its release", surface !== null && textOf(surface).includes(rollbackTargetLine("engine", "0.3.11", true)) && textOf(surface).includes("engine release 0.3.11"));
+  ok("31g a plan with guardsTarget:true promises the refusal and points at where it appears", surface !== null && textOf(surface).includes("nothing is deployed and the reason appears under the rollback button"));
+  ok("31g the confirm never shows the Cloudflare version id", surface !== null && !textOf(surface).includes(uuid));
+  (surface ? buttonsOf(surface).find((b) => b.text === "Roll back") : undefined)?.click();
+  await flushAsync();
+  const args = sent as unknown[] | null;
+  ok("31g the rollback carries the confirmed target as expectToVersion", args !== null && args[0] === "tok" && args[2] === uuid);
+
+  const bad = planEngine({ outcome: "dry-run", toVersion: "../not a version", toRelease: "0.3.11", steps: [] });
+  const decision = confirmEngineRollback(bad, { title: "Roll back the engine", body: "Roll back to the previous engine version?" });
+  const badSurface = await openConfirmSurface();
+  (badSurface ? buttonsOf(badSurface).find((b) => b.text === "Roll back") : undefined)?.click();
+  const d = await decision;
+  ok("31g a malformed plan target is not named and not bound", d.confirmed && d.expectToVersion === undefined && badSurface !== null && !textOf(badSurface).includes("This puts back"));
+
+  const idAsRelease = planEngine({ outcome: "dry-run", toVersion: uuid, toRelease: uuid, steps: [] });
+  const iDecision = confirmEngineRollback(idAsRelease, { title: "Roll back the engine", body: "Roll back to the previous engine version?" });
+  const iSurface = await openConfirmSurface();
+  ok("31g a toRelease that is not a release is not shown (the target is named by what it was)", iSurface !== null && textOf(iSurface).includes(rollbackTargetLine("engine", null, false)) && !textOf(iSurface).includes(uuid));
+  (iSurface ? buttonsOf(iSurface).find((b) => b.text === "Roll back") : undefined)?.click();
+  eq("31g the target is still bound when only its release is unknown", (await iDecision).expectToVersion, uuid);
+
+  const consolePlan = planEngine({ outcome: "dry-run", toVersion: "cv-prior", toRelease: "0.7.1", guardsTarget: true, steps: [] });
+  const cDecision = confirmEngineRollback(consolePlan, { title: "Roll back the console", body: "Roll the console back to its previous version?", components: ["console"] });
+  const cSurface = await openConfirmSurface();
+  ok("31g a console rollback confirm names the console release", cSurface !== null && textOf(cSurface).includes(rollbackTargetLine("console", "0.7.1", true)) && !textOf(cSurface).includes(PAIRED_ROLLBACK_LINE));
+  (cSurface ? buttonsOf(cSurface).find((b) => b.text === "Roll back") : undefined)?.click();
+  eq("31g the console target is bound the same way", (await cDecision).expectToVersion, "cv-prior");
 }
 
 // Reset the caller installed for section 31 (test hygiene: this file otherwise never installs one).

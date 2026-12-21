@@ -73,7 +73,7 @@ type PlanReq = {
 
 const RUN = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 // Two long-proven in-band surfaces, in sorted order. See the note on the corpus vectors below.
-const CF_SURFACES = ["dns", "zone-settings"];
+const CF_SURFACES = ["dns", "page-rules"];
 
 // ---- the corpus: the shapes a real restore request takes -----------------------------------------
 const CORPUS: { label: string; req: PlanReq }[] = [

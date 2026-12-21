@@ -64,6 +64,9 @@ const rows: RoleEntry[] = [
 
 interface FakeOpts {
   revokeFails?: boolean;
+  revokeQueues?: boolean;
+  revokeUnreadable?: boolean;
+  revokeNoReceipt?: boolean;
   deleteFails?: boolean;
   deleteQueues?: boolean;
   // What the approval policy read answers when the modal re-reads it at click: "off" (default), "on", or "reject".
@@ -75,7 +78,10 @@ function fakeEngine(o: FakeOpts = {}): { engine: EngineClient; calls: string[] }
     async revokeSignInFactors(email: string) {
       calls.push(`revoke:${email}`);
       if (o.revokeFails) throw new Error("revoke sign-in factors: the engine refused: 400");
-      return { revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 1, invitesExpired: 0 }, sessionsTerminated: true };
+      if (o.revokeUnreadable) throw new Error("revoke sign-in factors: 202");
+      if (o.revokeNoReceipt) throw new Error("revoke sign-in factors: 200");
+      if (o.revokeQueues) return { status: "pending", changeId: "chg_r", raw: { queued: true, id: "chg_r" } };
+      return { status: "applied", value: { revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 1, invitesExpired: 0 }, sessionsTerminated: true } };
     },
     async deleteRole(email: string) {
       calls.push(`delete:${email}`);
@@ -337,6 +343,43 @@ async function main(): Promise<void> {
     const text = textOf(document.body);
     ok("a warn toast says the sign-in is revoked and the role removal waits", text.includes("Revoked the sign-in of late@example.com. The role removal waits for a second approver."));
     ok("the queued toast shows too", text.includes("This member removal is queued for approval."));
+  }
+
+  console.log("\n-- approval switches on after the re-read and the revoke itself queues: the removal is not sent --");
+  {
+    const { engine, calls } = fakeEngine({ policyAtClick: "off", revokeQueues: true });
+    const surface = await openRemove(engine, "late@example.com", { dualControlOn: false });
+    await confirm(surface);
+    eq("order: policy read, then the revoke that queued, and no delete", calls, ["policy", "revoke:late@example.com"]);
+    const text = textOf(document.body);
+    ok("the operator is told the revoke waits for a second approver", text.includes("This sign-in revoke is queued for approval."));
+    ok("the operator is told the member was not removed", text.includes("late@example.com was not removed."));
+    ok("no removal is claimed", !text.includes("Removed late@example.com"));
+  }
+
+  console.log("\n-- the revoke answers a 202 the console cannot read: the result is unknown, not 'nothing was removed' --");
+  {
+    const { engine, calls } = fakeEngine({ policyAtClick: "off", revokeUnreadable: true });
+    const surface = await openRemove(engine, "late@example.com", { dualControlOn: false });
+    await confirm(surface);
+    eq("the revoke ran and no delete was sent", calls, ["policy", "revoke:late@example.com"]);
+    const text = textOf(document.body);
+    ok("the toast says the result is unknown", text.includes("The result of the sign-in revoke for late@example.com is unknown."));
+    ok("it points at Config approvals", text.includes("Check Config approvals"));
+    await cancel();
+  }
+
+  console.log("\n-- the revoke answers a 200 that is not a receipt: the result is unknown, not 'nothing was removed' --");
+  {
+    const { engine, calls } = fakeEngine({ policyAtClick: "off", revokeNoReceipt: true });
+    const surface = await openRemove(engine, "late@example.com", { dualControlOn: false });
+    await confirm(surface);
+    eq("the revoke ran and no delete was sent", calls, ["policy", "revoke:late@example.com"]);
+    const text = textOf(document.body);
+    ok("the toast says the result is unknown", text.includes("The result of the sign-in revoke for late@example.com is unknown."));
+    ok("it points at Config approvals", text.includes("Check Config approvals"));
+    ok("it does not say nothing was removed", !text.includes("nothing was removed"));
+    await cancel();
   }
 
   console.log("\n-- the policy read on at click but the delete applied: the skip says approval was needed when checked --");

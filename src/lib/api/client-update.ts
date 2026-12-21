@@ -127,7 +127,10 @@ export async function rampUpdate(t: Transport, opts: { token: string; percentage
 // The engine returns a structured StandaloneRollbackResult on a 2xx (it never 500s, a no-target/already/failed
 // is a structured outcome with a reason); a non-2xx folds its { error } reason into the throw as above. The
 // token is never stored or echoed back.
-export async function rollbackUpdate(t: Transport, token: string, components?: UpdateComponentId[]): Promise<StandaloneRollbackResult> {
+// `expectToVersion` (ADDITIVE) is the target the operator confirmed, read from rollbackPlan. The engine refuses
+// with 409 (nothing deployed) when its recorded known-good is no longer that version, so a confirm can never
+// deploy a target the operator did not see. Omitted = the unconditional rollback every engine understands.
+export async function rollbackUpdate(t: Transport, token: string, components?: UpdateComponentId[], expectToVersion?: string): Promise<StandaloneRollbackResult> {
   // The rollback exists for a known-bad version that stays live while retries keep failing. Its applied
   // outcome is recorded too, so one that did go through is not silence.
   const r = await engineFetch(
@@ -136,7 +139,7 @@ export async function rollbackUpdate(t: Transport, token: string, components?: U
       method: "POST",
       headers: { ...t.headers() },
       credentials: "include",
-      body: JSON.stringify({ token, ...(components !== undefined && components.length > 0 ? { components } : {}) }),
+      body: JSON.stringify({ token, ...(components !== undefined && components.length > 0 ? { components } : {}), ...(expectToVersion !== undefined && expectToVersion !== "" ? { expectToVersion } : {}) }),
     },
     { adminOp: "update-rollback" },
   );

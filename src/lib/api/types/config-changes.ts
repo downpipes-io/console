@@ -9,7 +9,7 @@
 
 // ConfigChangeKind is the closed set of config mutations the gate can defer, mirroring the engine's OWN
 // literal values verbatim (engine/src/admin/change-control.ts's ConfigChangeKind), because GET
-// /config/changes sends the engine's dash-form kind with no translation. All 18 engine kinds are listed
+// /config/changes sends the engine's dash-form kind with no translation. All 20 engine kinds are listed
 // here, including coverage-inventory and cf-config-mode-set, so kindMeta's lookup resolves every real
 // change and every pending-change card renders a human label rather than the raw engine kind string. The
 // console maps each to a human label + the write capability an approver must hold (see
@@ -34,7 +34,9 @@ export type ConfigChangeKind =
   | "expiry-item-set"
   | "expiry-item-delete"
   | "coverage-inventory"
-  | "cf-config-mode-set";
+  | "cf-config-mode-set"
+  | "signin-factors-revoke"
+  | "passkey-credential-delete";
 
 // ConfigChangeStatus is a pending change's lifecycle state, mirroring the engine's own literals
 // (scheduler-do-change-control.ts writes exactly these): "pending" awaits a second approver; "applied"

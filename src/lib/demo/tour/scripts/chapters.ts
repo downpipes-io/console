@@ -245,7 +245,7 @@ const sourcesChapter: TypedTourChapter = {
       anchor: "sources-add",
       title: "Eight source types, one tick away",
       body:
-        "Add any of the eight Cloudflare source types here: Workers KV, R2 and D1, Secrets Store, Workers, Stream, Images, and 313 zone and account configuration surfaces as Account Config. Connect the account once; after that, choosing what to back up is ticking boxes, not hand-typing bindings.",
+        "Add any of the eight Cloudflare source types here: Workers KV, R2 and D1, Secrets Store, Workers, Stream, Images, and 308 zone and account configuration surfaces as Account Config. Connect the account once; after that, choosing what to back up is ticking boxes, not hand-typing bindings.",
       placement: "bottom",
     },
     {

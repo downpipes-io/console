@@ -31,7 +31,7 @@ export interface ConfigChangeKindMeta {
 // downpipe.delete, a role change needs roles.write, a group-role or custom-role change needs access.policy
 // (not roles.write), a notify channel/rule set or delete needs notify.config, an expiry item set or delete
 // needs expiry.config, a posture accept/unaccept needs posture.riskaccept, a coverage-inventory write needs
-// access.policy and a cf-config capture-mode set needs downpipe.write. All 18 engine kinds are covered; a
+// access.policy and a cf-config capture-mode set needs downpipe.write. All 20 engine kinds are covered; a
 // webhook channel is a notify-channel-set like any other channel kind, with no separate kind of its own.
 export const CONFIG_CHANGE_KIND: Record<ConfigChangeKind, ConfigChangeKindMeta> = {
   "downpipe-upsert": { label: "Save a downpipe", approveCapability: "downpipe.write" },
@@ -52,6 +52,8 @@ export const CONFIG_CHANGE_KIND: Record<ConfigChangeKind, ConfigChangeKindMeta> 
   "expiry-item-delete": { label: "Delete a tracked expiry item", approveCapability: "expiry.config" },
   "coverage-inventory": { label: "Set the coverage inventory", approveCapability: "access.policy" },
   "cf-config-mode-set": { label: "Set a Cloudflare-config downpipe's capture mode", approveCapability: "downpipe.write" },
+  "signin-factors-revoke": { label: "Revoke a member's sign-in factors", approveCapability: "roles.write" },
+  "passkey-credential-delete": { label: "Revoke a member's passkey", approveCapability: "roles.write" },
 };
 
 // kindMeta looks up the metadata for a change kind, returning undefined for an unknown kind from a newer

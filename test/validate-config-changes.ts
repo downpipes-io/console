@@ -325,6 +325,9 @@ async function testPureHelpers(): Promise<void> {
     // The two kinds the console never had a member for at all, engine-only until this fix.
     eq(changeApproveCapability("coverage-inventory"), "access.policy", "coverage-inventory -> access.policy");
     eq(changeApproveCapability("cf-config-mode-set"), "downpipe.write", "cf-config-mode-set -> downpipe.write");
+    eq(changeApproveCapability("signin-factors-revoke"), "roles.write", "signin-factors-revoke -> roles.write");
+    eq(changeApproveCapability("passkey-credential-delete"), "roles.write", "passkey-credential-delete -> roles.write");
+    eq(changeKindLabel("signin-factors-revoke"), "Revoke a member's sign-in factors", "changeKindLabel maps signin-factors-revoke");
     eq(changeApproveCapability("totally-unknown-kind"), null, "an unknown kind -> null (defer to engine)");
     eq(changeKindLabel("downpipe-upsert"), "Save a downpipe", "changeKindLabel maps a known kind");
     eq(changeKindLabel("notify-channel-set"), "Save a notification channel", "changeKindLabel maps the live-confirmed kind");

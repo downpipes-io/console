@@ -287,6 +287,12 @@ export interface StandaloneRollbackResult {
   outcome: "reverted" | "no-target" | "already" | "failed" | "reverted-unverified" | "dry-run";
   fromVersion?: string; // the version that was live before the rollback
   toVersion: string; // the known-good version reverted to (or attempted)
+  // toRelease (ADDITIVE, dry-run plan only): the release the target version was applied as, when an apply from
+  // this engine deployed it. toVersion is a Cloudflare version id, so this is the name the confirm shows.
+  toRelease?: string;
+  // guardsTarget (ADDITIVE, dry-run plan only): true when the engine refuses a rollback whose expectToVersion is
+  // not its recorded target. Absent on an engine without that guard, so the confirm promises no refusal there.
+  guardsTarget?: boolean;
   canaryVerdict?: CanaryLiveness;
   steps: UpdateStep[];
   reason?: string;

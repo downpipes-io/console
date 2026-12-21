@@ -19,13 +19,14 @@ import { h, svgIcon } from "../../lib/dom.ts";
 import { canCap, canDo, capGateReason, refuseWithReason } from "../common.ts";
 import { goSignedOut } from "../../lib/nav.ts";
 import { caller } from "../../lib/nav.ts";
-import { isUnauthorised } from "../../lib/errors.ts";
+import { errorAnswered, isUnauthorised } from "../../lib/errors.ts";
 import { blockError, sessionEnded, errorDetail } from "../../components/error-view.ts";
 import { dataTable } from "../../components/data-table.ts";
 import { emptyState, skeletonRows } from "../../components/feedback.ts";
 import { statusWithLabel, type StatusTone } from "../../components/status.ts";
 import { openModal } from "../../components/modal.ts";
 import { toast } from "../../components/toast.ts";
+import { surfacePendingChange } from "../../lib/pending-change-toast.ts";
 import { relativeTime, absoluteTime } from "../../lib/format.ts";
 import { ICON_EXTERNAL, ICON_INFO } from "../../lib/icons.ts";
 import { closedAWayIn, type EngineClient, type RoleEntry, type SignInFactorListing, type SignInFactorRow, type SignInFactorRevokeResult } from "../../api.ts";
@@ -347,7 +348,14 @@ function openRevokeModal(engine: EngineClient, row: SignInFactorRow, reload: () 
         onClick: async () => {
           try {
             const result = await engine.revokeSignInFactors(email);
-            toast(revokeSummary(email, result));
+            if (result.status === "pending") {
+              // Require Approver is on: the engine filed the revoke and removed nothing. Say so, and do not
+              // claim a revoke. The table is reloaded anyway, and still lists the member's factors.
+              surfacePendingChange("sign-in revoke");
+              reload();
+              return true;
+            }
+            toast(revokeSummary(email, result.value));
             reload();
             return true;
           } catch (err) {
@@ -359,6 +367,10 @@ function openRevokeModal(engine: EngineClient, row: SignInFactorRow, reload: () 
             // floor while dual control is armed), the Owner-escalation guard, and an address it cannot use.
             // Its sentences are specific to this route and name the deadlock they are avoiding, so they are
             // surfaced rather than replaced with a generic message.
+            if (errorAnswered(err)) {
+              toast({ message: `The result of the sign-in revoke for ${email} is unknown. Check Config approvals to see whether the revoke was queued.`, tone: "warn" });
+              return false;
+            }
             toast({ message: `Could not revoke the sign-in factors. ${errorDetail(err)}`, tone: "warn" });
             return false;
           }

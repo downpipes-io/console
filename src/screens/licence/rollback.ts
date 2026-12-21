@@ -94,7 +94,7 @@ export function rollbackControl(engine: EngineClient, mode: RollbackControlMode,
     "Roll back to the previous version",
   ) as HTMLButtonElement;
 
-  async function rollback(): Promise<void> {
+  async function rollback(expectToVersion?: string): Promise<void> {
     if (!validateForm([tokenField])) return;
     const token = tokenField.value();
     rollbackBtn.disabled = true;
@@ -102,7 +102,8 @@ export function rollbackControl(engine: EngineClient, mode: RollbackControlMode,
     const heading = h("p", { style: "color:var(--text)" }, "Rolling back to the previous version and verifying it…");
     out.replaceChildren(heading);
     try {
-      const res = await engine.rollbackUpdate(token);
+      // The confirmed target rides with the request, so the engine refuses rather than deploy a different one.
+      const res = await engine.rollbackUpdate(token, undefined, expectToVersion);
       heading.textContent = standaloneRollbackOutcomeLine(res);
       out.appendChild(renderUpdateSteps(res.steps));
       if (res.outcome === "reverted" || res.outcome === "reverted-unverified") {
@@ -126,16 +127,16 @@ export function rollbackControl(engine: EngineClient, mode: RollbackControlMode,
   // never fire the re-deploy. Validate first (so an empty token is caught inline, not behind a
   // modal), then a danger-variant confirm (focus lands on Cancel); nothing is sent until confirmed.
   // This control is ALWAYS an ENGINE rollback (the legacy route, no components), so it goes through the
-  // paired-rollback pre-flight: confirmEngineRollback reads the rollback plan first (best-effort,
-  // never a blocker) and adds a warning line when the engine reports the target would strand the live
-  // console past its floor.
+  // rollback pre-flight: confirmEngineRollback reads the rollback plan first (best-effort, never a
+  // blocker), names the target in the dialog, and adds a warning line when the engine reports the target
+  // would strand the live console past its floor.
   async function confirmThenRollback(): Promise<void> {
     if (!validateForm([tokenField])) return;
-    const ok = await confirmEngineRollback(engine, {
+    const decision = await confirmEngineRollback(engine, {
       title: "Roll back the engine",
       body: "Roll back to the previous engine version? This re-deploys the prior engine code; your data and recovery are unaffected.",
     });
-    if (ok) await rollback();
+    if (decision.confirmed) await rollback(decision.expectToVersion);
   }
 
   if (canManage) rollbackBtn.addEventListener("click", () => void confirmThenRollback());

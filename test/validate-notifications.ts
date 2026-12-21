@@ -373,6 +373,7 @@ const EXPECTED_SEVERITY: Record<NotifyEvent, Severity> = {
   "retention-armed-alone": "warning",
   "scim-owner-demoted": "warning",
   "update-available": "warning",
+  "update-unconfirmed": "warning",
   "auth-credential-change": "warning",
   "backup-success": "info",
   "restore-test-pass": "info",
@@ -392,6 +393,15 @@ const EXPECTED_SEVERITY: Record<NotifyEvent, Severity> = {
 };
 for (const def of NOTIFY_EVENTS) {
   eq(`severity of ${def.event}`, def.severity, EXPECTED_SEVERITY[def.event]);
+}
+// update-unconfirmed (engine: an update kept without a singing canary that three scheduled canary reads
+// did not confirm) is offered in the rule picker at warning with its own label.
+{
+  const unconfirmed = NOTIFY_EVENTS.find((e) => (e.event as string) === "update-unconfirmed");
+  ok("update-unconfirmed is offered in the rule picker", unconfirmed !== undefined);
+  eq("update-unconfirmed label", unconfirmed?.label, "Update unconfirmed");
+  eq("update-unconfirmed severity", unconfirmed?.severity, "warning");
+  eq("update-unconfirmed has no peak severity", unconfirmed?.peak, undefined);
 }
 // The three events an emitter can raise above the base carry that peak, and no other event claims one:
 // posture-regression and run-at-risk-eviction reach critical, restore-applied reaches warning on a shortfall.
@@ -527,6 +537,37 @@ ok(
   // The default matters: no list means unknown, not broken.
   ok("an EMPTY downpipe list means unknown, not gone", downpipeScopeIsMissing(dpScope("dp-gone"), []) === false);
   ok("the id is matched exactly, not by prefix", downpipeScopeIsMissing(dpScope("dp"), [dp("dp-live")]));
+}
+
+// ---------------------------------------------------------------------------
+// The default rule the FIRST channel creates, as the engine builds it and as the console describes it.
+//
+// The engine (src/notify-routing.ts DEFAULT_RULE_EVENTS) builds the rule from every event that can arrive at
+// critical severity, plus backup-stale. Three console sentences describe that rule to the operator (the
+// Notifications intro, the empty Channels state and the empty Rules state). Each said "failure and stale
+// alerts", which names two events of a set that is wider than that. The engine half is read at run time when
+// an engine checkout is reachable; the console half is read from the three source files.
+// ---------------------------------------------------------------------------
+console.log("\n-- the first-channel default rule: the engine's definition and the three console sentences --");
+{
+  const enginePath = engineRoots(HERE).map((r) => resolve(r, "src/notify-routing.ts")).find((f) => existsSync(f));
+  if (enginePath === undefined) {
+    console.log("CANNOT CHECK validate-notifications: no engine checkout reachable, so the DEFAULT_RULE_EVENTS comparison did not run");
+  } else {
+    const engineSrc = readFileSync(enginePath, "utf8");
+    const at = engineSrc.indexOf("export const DEFAULT_RULE_EVENTS");
+    const defn = at === -1 ? "" : engineSrc.slice(at, engineSrc.indexOf("];", at) + 2);
+    ok("the engine builds the default rule from every critical event plus backup-stale", defn.includes('severityOf(e) === "critical"') && defn.includes('"backup-stale"'));
+  }
+  const sentences: Array<[string, string]> = [
+    ["notifications.ts intro", readFileSync(resolve(HERE, "../src/screens/notifications.ts"), "utf8")],
+    ["notifications/channels.ts empty state", readFileSync(resolve(HERE, "../src/screens/notifications/channels.ts"), "utf8")],
+    ["notifications/rules.ts empty state", readFileSync(resolve(HERE, "../src/screens/notifications/rules.ts"), "utf8")],
+  ];
+  for (const [label, text] of sentences) {
+    ok(`${label}: no longer names the default rule as "failure and stale" alerts`, !/failure and stale alerts|failure \(critical\) and stale \(warning\)/.test(text));
+    ok(`${label}: says the default rule covers every alert that can reach critical severity`, /every alert that can reach critical severity/.test(text));
+  }
 }
 
 console.log(failures === 0 ? "\nVALIDATE-NOTIFICATIONS VECTORS PASS" : `\n${failures} FAILURE(S)`);

@@ -6,6 +6,7 @@
 // the theme (theme lives in lib/theme.ts); no key material is ever stored here.
 
 import * as callerState from "./caller-state.ts";
+import { noteStepUpFailure } from "./errors.ts";
 import { EngineClient, type Caller, type DownpipeState, type RunHistoryEntry, type DestinationStatus, type ExpiryStatus } from "../api.ts";
 import { recordStorageBlocked, recordTransportFault } from "./client-diag/ring.ts";
 import { setProxiedTopology } from "./api/topology.ts";
@@ -74,12 +75,25 @@ export function setStepUpRunner(fn: (engine: EngineClient) => Promise<string | n
   stepUpRunner = fn;
 }
 
+// A session started with the shared admin token holds no email and no passkey, so no ceremony can satisfy the
+// check. The engine counts the token sign-in itself as the fresh factor for five minutes; a later gated action
+// is refused with the 401 that brings us here, and only a new token sign-in clears it. Asking the engine for a
+// challenge would only come back no_passkey, and the passkey prompt it announces does not exist for this
+// session, so the ceremony is not started and the refusal records why.
+function runStepUpFor(engine: EngineClient): Promise<string | null> {
+  if (callerState.getCaller()?.method === "token") {
+    noteStepUpFailure("token-session");
+    return Promise.resolve(null);
+  }
+  return stepUpRunner ? stepUpRunner(engine) : Promise.resolve(null);
+}
+
 // connect points the store at an engine. The URL persists (no token, no secret);
 // the optional bearer token is the demoted fallback and stays in memory only.
 export function connect(url: string, token?: string): EngineClient {
   state.engineUrl = url;
   state.engine = new EngineClient(url, token);
-  state.engine.onStepUpRequired = () => (stepUpRunner ? stepUpRunner(state.engine!) : Promise.resolve(null));
+  state.engine.onStepUpRequired = () => runStepUpFor(state.engine!);
   try {
     localStorage.setItem(CONN_KEY, url);
   } catch (err) {
@@ -116,7 +130,7 @@ export function restoreConnection(): EngineClient | null {
   // rather than throwing on boot; the operator can re-enter a valid https engine URL.
   try {
     state.engine = new EngineClient(url);
-    state.engine.onStepUpRequired = () => (stepUpRunner ? stepUpRunner(state.engine!) : Promise.resolve(null));
+    state.engine.onStepUpRequired = () => runStepUpFor(state.engine!);
     state.engineUrl = url;
     return state.engine;
   } catch {

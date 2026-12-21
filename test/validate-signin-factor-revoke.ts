@@ -124,8 +124,8 @@ function fakePanelEngine(opts: { revoke?: () => Promise<SignInFactorRevokeResult
     },
     async revokeSignInFactors(email: string) {
       revoked.push(email);
-      if (opts.revoke) return opts.revoke();
-      return { email, revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: true };
+      if (opts.revoke) return { status: "applied", value: await opts.revoke() };
+      return { status: "applied", value: { email, revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: true } };
     },
   } as unknown as EngineClient;
   return { engine, revoked, reads };
@@ -214,7 +214,59 @@ async function main(): Promise<void> {
     ok("both requests are POSTs", calls.every((c) => c.method === "POST"));
     ok("the FIRST request carried no step-up token", calls[0]?.headers["x-downpipes-stepup"] === undefined);
     eq("the RETRY carried the ceremony's token", calls[1]?.headers["x-downpipes-stepup"], STEPUP_TOKEN);
-    ok("and the retry's body was accepted as a revocation receipt", result !== null && result.sessionsTerminated === true);
+    ok("and the retry's body was accepted as a revocation receipt", result !== null && result.status === "applied" && result.value.sessionsTerminated === true);
+  }
+  {
+    // B-554: with Require Approver on the engine answers 202 { queued, id, status, contentHash } and removes
+    // nothing. The client must resolve it as pending, never as a receipt.
+    const engine = new EngineClient("https://engine.test");
+    const { restore } = scriptFetch({ status: 202, body: { queued: true, id: "chg_7", status: "pending", contentHash: "sha384:abc" } });
+    const res = await engine.revokeSignInFactors("leaver@example.com").finally(restore);
+    eq("a 202 resolves to pending with the change id", res.status === "pending" ? res.changeId : null, "chg_7");
+  }
+  {
+    // A 202 that does not carry the queued body is never read as a receipt or as applied.
+    const engine = new EngineClient("https://engine.test");
+    const { restore } = scriptFetch({ status: 202, body: { ok: true } });
+    const threw = await engine.revokeSignInFactors("leaver@example.com").then(() => false).catch(() => true).finally(restore);
+    ok("a malformed 202 throws instead of reading as a revoke", threw);
+  }
+  {
+    // 4xx: the engine's refusal reason rides in the thrown message.
+    const engine = new EngineClient("https://engine.test");
+    const { restore } = scriptFetch({ status: 400, body: { error: "cannot revoke your own sign-in factors" } });
+    const message = await engine.revokeSignInFactors("me@example.com").then(() => "").catch((e: unknown) => (e instanceof Error ? e.message : String(e))).finally(restore);
+    ok("a 400 carries the engine's reason", message.includes("cannot revoke your own sign-in factors"));
+  }
+  {
+    // The panel: a queued revoke says it is waiting for a second approver and never reports a revoke.
+    setCaller(OWNER);
+    const revoked: string[] = [];
+    const engine = {
+      async listSignInFactors(email?: string) {
+        if (email !== undefined) return { ...listing(), scope: "email" as const, factors: listing().factors.filter((f) => f.email === email) };
+        return listing();
+      },
+      async listRoles() { return ROLES; },
+      async revokeSignInFactors(email: string) {
+        revoked.push(email);
+        return { status: "pending", changeId: "chg_9", raw: { queued: true, id: "chg_9" } };
+      },
+    } as unknown as EngineClient;
+    const el = renderSignInFactorsPanel(engine);
+    await flushAsync();
+    const btn = findButtonByText(rowFor(el, "leaver@example.com") ?? el, "Revoke sign-in");
+    if (btn) click(btn);
+    await flushAsync();
+    const surface = qs(document.body, ".dialog--modal");
+    const confirmBtn = surface ? findButtonByText(surface, "Revoke every factor") : undefined;
+    if (confirmBtn) click(confirmBtn);
+    await flushAsync();
+    const text = textOf(document.body);
+    eq("the queued revoke was sent once", revoked, ["leaver@example.com"]);
+    ok("the operator is told it waits for a second approver", text.includes("This sign-in revoke is queued for approval."));
+    ok("it says nothing is removed yet", text.includes("A second approver must approve it before it takes effect."));
+    ok("it does not report a revoke", !text.includes("Revoked ") && !text.includes("Could not revoke"));
   }
   {
     // With NO ceremony wired the original 401 is surfaced and there is NO retry: the console must not
@@ -233,9 +285,9 @@ async function main(): Promise<void> {
     const { restore } = scriptFetch({ status: 200, body: { ok: true } });
     const message = await engine.revokeSignInFactors("leaver@example.com").then(() => "").catch((e: unknown) => (e instanceof Error ? e.message : String(e))).finally(restore);
     eq(
-      "a 200 with no revocation receipt shape throws the named refusal, not a silently-accepted result",
+      "a 200 with no revocation receipt shape throws with the 2xx status, which the screens read as an unknown result",
       message,
-      "revoke sign-in factors: the response did not carry a revocation receipt",
+      "revoke sign-in factors: 200",
     );
   }
 
@@ -457,7 +509,7 @@ async function main(): Promise<void> {
       async listRoles() { return ROLES; },
       async revokeSignInFactors(email: string) {
         revoked.push(email);
-        return { email, revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: true };
+        return { status: "applied", value: { email, revoked: { passkeyCredentials: 1, recovery: true, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: true } };
       },
     } as unknown as EngineClient;
     const el = renderSignInFactorsPanel(engine);

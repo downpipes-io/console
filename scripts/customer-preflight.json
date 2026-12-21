@@ -38,6 +38,7 @@
     "node test/validate-sign-out.ts": "console-screens",
     "node test/validate-sign-out-wiring.ts": "console-screens",
     "node test/validate-doc-link-collect.ts": "dev-process",
+    "node test/validate-release-notes-verify.ts": "dev-process",
     "node test/validate-topology.ts": "console-screens",
     "node test/validate-replication.ts": "console-screens",
     "node test/validate-map-repl-anchor.ts": "console-screens",

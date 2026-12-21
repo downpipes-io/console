@@ -18,7 +18,7 @@
 
 import { engineFetch } from "./engine-fetch.ts";
 import type { Transport } from "./client-transport.ts";
-import type { SignInFactorListing, SignInFactorRevokeResult } from "./types.ts";
+import type { MutationResult, SignInFactorListing, SignInFactorRevokeResult } from "./types.ts";
 import { isSignInFactorListing, isSignInFactorRevokeResult } from "./types.ts";
 
 // listSignInFactors reads who can still sign in. With no email it reads the WHOLE ACCOUNT (roles.write);
@@ -52,14 +52,23 @@ export async function listSignInFactors(t: Transport, email?: string): Promise<S
 // The result is returned WHOLE, including a revoke that closed nothing. `sessionsTerminated:false` with four
 // expired invites swept is a real and unalarming outcome, and the caller renders it as what it was rather
 // than as a success or a failure.
-export async function revokeSignInFactors(t: Transport, email: string): Promise<SignInFactorRevokeResult> {
+//
+// With Require Approver on, the engine files this revoke as a change request and answers 202
+// { queued: true, id, status, contentHash } WITHOUT removing anything: no factor is closed and no session
+// ends until a second approver approves it. parseJsonOrPending tells that apart from an applied 200, so the
+// result is a MutationResult: "pending" carries the change id, "applied" carries the receipt. A 202 is never
+// read as a receipt, so a queued revoke can never be reported as a revoke that closed something.
+export async function revokeSignInFactors(t: Transport, email: string): Promise<MutationResult<SignInFactorRevokeResult>> {
   const r = await t.gatedFetch("/admin/signin-factors/revoke", {
     method: "POST",
     headers: { ...t.headers() },
     credentials: "include",
     body: JSON.stringify({ email }),
   });
-  const result = await t.parseJsonOrReason<SignInFactorRevokeResult>(r, "revoke sign-in factors");
-  if (!isSignInFactorRevokeResult(result)) throw new Error("revoke sign-in factors: the response did not carry a revocation receipt");
-  return result;
+  const res = await t.parseJsonOrPending<SignInFactorRevokeResult>(r, "revoke sign-in factors");
+  if (res.status === "pending") return res;
+  // A 2xx whose body is not a receipt: the engine answered and may have acted, so the throw carries the 2xx
+  // status. The callers read that as "result unknown, check Config approvals", never as "nothing was removed".
+  if (!isSignInFactorRevokeResult(res.value)) throw new Error(`revoke sign-in factors: ${r.status}`);
+  return res;
 }

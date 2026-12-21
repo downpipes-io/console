@@ -233,7 +233,7 @@ export class EngineClient {
   updateStatus(): Promise<UpdateStatusRecord> { return update.updateStatus(this.t); }
   applyUpdate(opts: { token?: string; dryRun: boolean; allowDowngrade?: boolean; components?: UpdateComponentId[] }): Promise<UpdateApplyResult<PromoteResult>> { return update.applyUpdate(this.t, opts); }
   rampUpdate(opts: { token: string; percentage: number; allowDowngrade?: boolean }): Promise<UpdateApplyResult<RampResult>> { return update.rampUpdate(this.t, opts); }
-  rollbackUpdate(token: string, components?: UpdateComponentId[]): Promise<StandaloneRollbackResult> { return update.rollbackUpdate(this.t, token, components); }
+  rollbackUpdate(token: string, components?: UpdateComponentId[], expectToVersion?: string): Promise<StandaloneRollbackResult> { return update.rollbackUpdate(this.t, token, components, expectToVersion); }
   rollbackPlan(components?: UpdateComponentId[]): Promise<StandaloneRollbackResult> { return update.rollbackPlan(this.t, components); }
   settleUpdate(token: string, components?: UpdateComponentId[]): Promise<UpdateApplyResult<SettleResult>> { return update.settleUpdate(this.t, token, components); }
   // The RAMP's own settle: a pending carrying a `percentage` is a gradual ramp's pending and the engine's
@@ -260,7 +260,7 @@ export class EngineClient {
 
   // ---- Passkey credential management ---------------------------------------------------------------
   listPasskeyCredentials(email?: string): Promise<{ credentials: PasskeyCredentialSummary[] }> { return session.listPasskeyCredentials(this.t, email); }
-  deletePasskeyCredential(credentialId: string): Promise<{ deleted: boolean }> { return session.deletePasskeyCredential(this.t, credentialId); }
+  deletePasskeyCredential(credentialId: string): Promise<MutationResult<{ deleted: boolean }>> { return session.deletePasskeyCredential(this.t, credentialId); }
 
   // ---- Recovery codes ------------------------------------------------------------------------------
   recoverWithCode(email: string, code: string): Promise<RecoveryFinish> { return recovery.recoverWithCode(this.t, email, code); }
@@ -331,7 +331,7 @@ export class EngineClient {
   // demotion for somebody who keeps authority through an identity-provider group, and this destroys their
   // authenticator and their recovery codes irreversibly. See client-signin-factors.ts.
   listSignInFactors(email?: string): Promise<SignInFactorListing> { return signInFactors.listSignInFactors(this.t, email); }
-  revokeSignInFactors(email: string): Promise<SignInFactorRevokeResult> { return signInFactors.revokeSignInFactors(this.t, email); }
+  revokeSignInFactors(email: string): Promise<MutationResult<SignInFactorRevokeResult>> { return signInFactors.revokeSignInFactors(this.t, email); }
 
   // ---- Cross-cutting readers / utilities -----------------------------------------------------------
   getSetupState(): Promise<SetupState> { return misc.getSetupState(this.t); }

@@ -113,7 +113,7 @@ function renderRulesTable(engine: EngineClient, rules: NotifyRule[], channelsOrN
     wrap.appendChild(
       emptyState({
         title: "No rules yet",
-        body: "When you add a channel to an engine with no channels and no rules, the engine creates a default global rule (failure and stale alerts); add rules to widen coverage or to override per downpipe.",
+        body: "When you add a channel to an engine with no channels and no rules, the engine creates a default global rule (every alert that can reach critical severity, plus stale backups); add rules to widen coverage or override per downpipe.",
         ...(writeGate && !noChannels ? { action: { label: "Add a rule", onClick: () => openRuleForm(engine, null, channels, downpipes, reload) } } : {}),
       }),
     );

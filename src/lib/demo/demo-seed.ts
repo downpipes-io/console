@@ -9,10 +9,10 @@
 // the family-C "real app on sample data" substrate (play.grafana.org), faked in the browser so the public
 // tour has no engine to attack, no secret to leak and no per-visitor cost beyond static-asset serving.
 //
-// The complete finance-flavoured Northwind Trading Co seed covers all NINE Cloudflare source types the
-// engine backs up (a D1 ledger, a KV payments store, an R2 statements bucket, an account cf-config
+// The complete finance-flavoured Northwind Trading Co seed covers all eight Cloudflare source types a
+// downpipe can select (a D1 ledger, a KV payments store, an R2 statements bucket, an account cf-config
 // surface, a Secrets Store gateway-secrets pipe, an account-scoped Workers pipe, a Stream videos pipe and
-// an Images pipe both capturing bytes, and an Artifact Registry pipe; runs per pipe with one FAILED and
+// an Images pipe both capturing bytes), plus an Artifact Registry pipe; runs per pipe with one FAILED and
 // one in-flight; a primary plus a replica S3 destination in ap-southeast-2 + us-east-1 with WORM; SAML /
 // OIDC / OAuth2 IdP connections incl. an Okta SAML signing cert expiring in 21 days; an enterprise
 // licence; an eight-to-ten-entry tamper-evident audit chain; drill evidence; one restore plan; a pending
@@ -267,11 +267,11 @@ export function buildSeed(now: number): DemoWorld {
   };
 
   // ---------------------------------------------------------------------------------------------
-  // The Northwind fleet covering all NINE Cloudflare source types the engine backs up (the full backup
+  // The Northwind fleet covering all eight selectable Cloudflare source types (the full backup
   // estate): the general ledger (D1), the payments store (KV), the customer statements bucket (R2), the
-  // Cloudflare account configuration (cf-config, 313 zone + account surfaces), the payment-gateway secrets
+  // Cloudflare account configuration (cf-config, 308 zone + account surfaces), the payment-gateway secrets
   // (Secrets Store), the edge Workers (account-scoped), the training videos (Stream, bytes included), the
-  // product imagery (Images, bytes included) and the container registry (Artifact Registry). The data pipes
+  // product imagery (Images, bytes included) and, beyond the eight, the container registry (Artifact Registry). The data pipes
   // and the account-scoped media pipes each fan out to the primary AND the replica (destinationIds index 0 =
   // primary the run seals to; the rest are replicas the finalised run is copied to), so the 3-2-1 story is
   // concrete on every pipe. The texture is kept honest and varied: one in-flight run (payments), one failed
@@ -1552,12 +1552,12 @@ export function buildSeed(now: number): DemoWorld {
     // The tier says how cleanly a surface replays, which is a different axis from whether
     // downpipes re-applies it in-band, so it must not be read as an auto-restore flag. inBand is that
     // second axis, and each value below matches the engine's PROVEN_WRITE_SURFACES for that id: the demo
-    // must not show a surface restoring in console when the real product does not. Three of these five
-    // are in band, which is roughly the real ratio and is the point of seeding a mixed set.
+    // must not show a surface restoring in console when the real product does not. Zone rulesets are
+    // captured but not re-applied in-console, so they sit out of band beside the in-band surfaces.
     cfConfigSurfaces: [
       { id: "dns", label: "DNS records", category: "DNS & core", scope: "zone", restoreTier: "idempotent", inBand: true },
       { id: "page-rules", label: "Page rules", category: "Security & WAF", scope: "zone", restoreTier: "idempotent", inBand: true },
-      { id: "rulesets", label: "WAF & rulesets (zone)", category: "Security & WAF", scope: "zone", restoreTier: "idempotent", inBand: true },
+      { id: "rulesets", label: "WAF & rulesets (zone)", category: "Security & WAF", scope: "zone", restoreTier: "idempotent", inBand: false },
       { id: "workers-routes", label: "Workers routes", category: "Traffic & delivery", scope: "zone", restoreTier: "ordered", inBand: false },
       { id: "account-members", label: "Account members", category: "Account access", scope: "account", restoreTier: "reprovision", inBand: false },
       // Two account-scoped surfaces that ARE in band, so the account-scoped picker (which is what the

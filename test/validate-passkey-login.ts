@@ -308,7 +308,7 @@ import type {
   PasskeyAssertionCredential,
 } from "../src/api.ts";
 import { b64urlEncode, b64urlDecode } from "../src/bytes.ts";
-import { connect, signOut } from "../src/lib/store.ts";
+import { connect, setCaller, setStepUpRunner, signOut } from "../src/lib/store.ts";
 import { installNav } from "../src/lib/nav.ts";
 import type { RouteMatch } from "../src/lib/router.ts";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
@@ -867,8 +867,37 @@ async function testStepUpFlow(fx: PasskeyFixtures): Promise<void> {
     ok("a step-up 401 renders the RECORDED reason's copy", first === stepUpFailureMessage("finish-refused"));
     const second = errorDetail(new Error(`approve: ${STEPUP_REQUIRED_MARKER}: 401`));
     ok("a second read gets the general advice, not the spent reason", second !== first && /approve the passkey prompt when it appears/i.test(second));
-    // The no-record state is REAL rather than a gap: a token or Access session never runs a ceremony at all.
+    // The no-record state is REAL rather than a gap: an Access session never runs a ceremony at all.
     ok("with no ceremony recorded the general advice stands", /still active/i.test(second));
+  }
+
+  console.log("\n-- the step-up runner: a session started with the shared admin token never opens a passkey ceremony --");
+  {
+    // The engine holds a session cookie exchanged from the admin token to the step-up rule: it counts as a
+    // fresh factor for five minutes after the exchange and answers 401 stepUpRequired after that. The token
+    // carries no email and no passkey, so stepup/begin could only answer no_passkey, and the no-passkey copy
+    // would send the operator to enrol a passkey, which a token session cannot do. The only way forward is a
+    // new token sign-in, so the ceremony is not started and the copy says that.
+    let ran = 0;
+    setStepUpRunner(async () => { ran++; return "stk-from-runner"; });
+    const eng = connect("https://engine.test");
+    setCaller({ method: "token", email: null, role: "owner", groups: [], isOnlyOwner: false });
+    noteStepUpFailure(null);
+    const tokenResult = await eng.onStepUpRequired?.();
+    ok("the ceremony runner is NOT called for a token session", ran === 0);
+    ok("the step-up answers null, so the original 401 stands", tokenResult === null);
+    const msg = stepUpFailureMessage("token-session");
+    ok("a step-up 401 renders the token-session copy", errorDetail(new Error(`approve: ${STEPUP_REQUIRED_MARKER}: 401`)) === msg);
+    ok("the copy names the five-minute window and a new token sign-in", /five minutes/i.test(msg) && /sign in with the token again/i.test(msg));
+    ok("the copy says nothing was changed and the session is still active", /nothing was changed/i.test(msg) && /session is still active/i.test(msg));
+    ok("the copy does not send the operator to enrol a passkey", !/passkey/i.test(msg));
+
+    // The same runner for a passkey caller is untouched: it still runs the ceremony.
+    setCaller({ method: "passkey", email: "owner@example.com", role: "owner", groups: [], isOnlyOwner: false });
+    const pkResult = await eng.onStepUpRequired?.();
+    ok("a passkey caller still reaches the ceremony runner", ran === 1 && pkResult === "stk-from-runner");
+    setCaller(null);
+    setStepUpRunner(async () => null);
   }
 
   console.log("\n-- runStepUp: finish ok:false -> returns null (no token minted) --");

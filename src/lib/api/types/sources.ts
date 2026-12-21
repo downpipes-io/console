@@ -20,7 +20,7 @@ export interface SourceSpec {
   // binding; an id, never a value). storeId is carried invisibly by the editor (it is not operator-editable).
   secrets?: { name: string; binding: string; storeId?: string }[];
   // cfConfigMode (cf-config only) chooses WHICH surfaces each run captures: "auto" (the discovered
-  // present set, refreshed daily, so a run is one GET per surface-in-use not all ~314) or "manual" (the
+  // present set, refreshed daily, so a run is one GET per surface-in-use not all ~308) or "manual" (the
   // operator's include/exclude below). Absent = auto. Round-trips through POST /admin/downpipes.
   cfConfigMode?: "auto" | "manual";
   // includeContent (stream/images/artifacts only) also captures the resource BYTES (video/image/repo

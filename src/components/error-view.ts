@@ -232,7 +232,7 @@ function describe(kind: ErrorKind): { heading: string; detail: string; showOrigi
       // 401 when the ceremony hands back no token, so the begin being refused, the prompt being dismissed
       // and the finish being rejected all arrive here identically. The ceremony records what it did as it
       // ends (lib/errors.ts), and this consumes that record. The generic sentence below is the honest
-      // answer when there is no record, which is a real state rather than a gap: a token or Access session
+      // answer when there is no record, which is a real state rather than a gap: an Access session
       // never runs a ceremony at all, so nothing was dismissed and "approve the prompt" is still the
       // advice. It also said "when it appears" to an operator with no passkey on this device, and the
       // recorded case now says what to do about that instead.

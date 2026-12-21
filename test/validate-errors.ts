@@ -416,6 +416,11 @@ ok(
   stepUpFailureMessage("check-unavailable").includes("did not get a usable answer from the engine"),
 );
 
+ok(
+  "stepUpFailureMessage('token-session') says a token session older than five minutes needs a new token sign-in, and does not send the operator to enrol a passkey",
+  /five minutes/.test(stepUpFailureMessage("token-session")) && /sign in with the token again/.test(stepUpFailureMessage("token-session")) && !/passkey/i.test(stepUpFailureMessage("token-session")),
+);
+
 // ---- Exported constants carry exact values ------------------------------------
 ok("RESTORE_UNAPPROVED_REASON is 'restore not approved'", RESTORE_UNAPPROVED_REASON === "restore not approved");
 ok("ACCESS_REDIRECT_MARKER is 'access-redirect'", ACCESS_REDIRECT_MARKER === "access-redirect");

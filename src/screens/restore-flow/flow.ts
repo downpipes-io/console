@@ -133,7 +133,7 @@ export function renderRestoreFlow(
   const recordNameField = field({ id: "rs-record", label: "Restore one record (optional)", value: prefill?.recordName ?? "", placeholder: "user:42", hint: "The exact record name to restore on its own (an exact match, not a prefix). Empty restores the whole run (or the prefixes above).", doc: { href: "https://docs.downpipes.io/recovery/granular-and-targeted-restores", anchor: "single-record-restore-by-exact-name" } });
 
   // Cloudflare config restore (optional): re-apply an idempotent Cloudflare-config surface (DNS, page rules,
-  // rulesets, firewall) to the live account in-console. The token is an edit-scoped Cloudflare API token,
+  // account rulesets, firewall access rules) to the live account in-console. The token is an edit-scoped Cloudflare API token,
   // used once for this restore and never stored; the account (and zone for zone-scoped surfaces) name where
   // the snapshot belongs. Empty leaves cf-config records out of band.
   const cfTokenField = field({ id: "rs-cf-token", label: "Cloudflare edit token (optional)", type: "password", value: "", hint: "A scoped Cloudflare API token with edit access to the config you are restoring. Used once for this restore, never stored or logged.", doc: { href: "https://docs.downpipes.io/operations/cloudflare-config-backup-restore" } });
@@ -284,7 +284,7 @@ export function renderRestoreFlow(
       h(
         "div",
         { class: "disclosure__body" },
-        h("p", { class: "field__hint" }, "Re-apply a Cloudflare config backup (idempotent surfaces: DNS, page rules, rulesets, firewall) to the live account. The dry-run shows the diff, and an apply follows the same approval rules as any restore. Other config (Access ordering, certificate keys) stays out of band for deliberate re-provisioning."),
+        h("p", { class: "field__hint" }, "Re-apply a Cloudflare config backup (idempotent surfaces: DNS, page rules, account rulesets, firewall access rules) to the live account. The dry-run shows the diff, and an apply follows the same approval rules as any restore. Other config (Access ordering, certificate keys) stays out of band for deliberate re-provisioning."),
         // The Cloudflare credential fields carry one small sub-heading and lay two-up on wide
         // viewports. The edit token is a secret, so it spans the full width; the account and zone ids
         // pair up beneath it. Field ids, labels, hints and the re-arm wiring above are unchanged.

@@ -29,6 +29,9 @@
 //      branch unreachable in every journey that drives the demo, which is how that state went unrendered
 //      for as long as it did: the field was declared on the API type, sent by the engine, and dropped by
 //      the console, and no fixture existed that would have shown the gap.
+//   6. The restore screen's hint names a surface that restores in-console only when the engine puts that
+//      surface in band. Zone rulesets are captured but not re-applied, so the hint may name account
+//      rulesets and must not name zone rulesets.
 //
 // The engine is resolved through the shared helper, so an override or a worktree layout is honoured the
 // same way as every other cross-repo gate here. Absent an engine this SKIPS, unless REQUIRE_ENGINE=1.
@@ -98,6 +101,14 @@ for (const s of seeded) {
   ok(`${s.id}: inBand ${s.inBand} matches engine ${live.inBand}`, s.inBand === live.inBand);
   ok(`${s.id}: available ${s.available} matches engine ${live.available}`, s.available === live.available);
   ok(`${s.id}: not both in-band and available`, !(s.inBand && s.available));
+}
+
+const flowSrc = readFileSync(`${here}../src/screens/restore-flow/flow.ts`, "utf8");
+const hintMatch = /idempotent surfaces: ([^)]*)\)/.exec(flowSrc);
+ok("restore-flow hint lists its idempotent surfaces", hintMatch !== null);
+if (hintMatch !== null) {
+  const named = hintMatch[1]!.replace(/account rulesets/g, "");
+  ok("the restore-flow hint names zone rulesets only if the engine puts them in band", byId.get("rulesets")?.inBand === true || !/rulesets/.test(named));
 }
 
 ok("seed contains at least one IN-BAND surface", seeded.some((s) => s.inBand));

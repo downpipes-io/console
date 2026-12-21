@@ -119,7 +119,7 @@ function fakeMemberEngine(): { engine: EngineClient; deleteRoleCalls: string[]; 
     },
     async revokeSignInFactors(email: string) {
       revokeCalls.push(email);
-      return { revoked: { passkeyCredentials: 0, recovery: false, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: false };
+      return { status: "applied", value: { revoked: { passkeyCredentials: 0, recovery: false, invitesLive: 0, invitesExpired: 0 }, sessionsTerminated: false } };
     },
     async deleteRole(email: string) {
       deleteRoleCalls.push(email);

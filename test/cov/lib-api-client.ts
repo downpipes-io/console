@@ -1238,7 +1238,7 @@ async function main(): Promise<void> {
     // deletePasskeyCredential success arm (the non-2xx fold arm is covered above).
     restore = stub({ status: 200, text: JSON.stringify({ deleted: true }) });
     const del = await engine.deletePasskeyCredential("c1");
-    ok("deletePasskeyCredential returns deleted:true on a 200", del.deleted === true);
+    ok("deletePasskeyCredential returns deleted:true on a 200", del.status === "applied" && del.value.deleted === true);
     restore();
 
     // regenerateRecoveryCodes rides gatedFetch; a 200 returns the codes.
@@ -1293,6 +1293,16 @@ async function main(): Promise<void> {
     restore = stub({ status: 200, text: JSON.stringify({ outcome: "rolled-back" }) });
     ok("rollbackUpdate parses the structured result", ((await engine.rollbackUpdate("t")) as { outcome: string }).outcome === "rolled-back");
     restore();
+    {
+      // The confirmed target rides as expectToVersion; absent, the body is the unconditional rollback.
+      const rec = record(JSON.stringify({ outcome: "reverted" }));
+      await engine.rollbackUpdate("t", ["engine"], "8e2dcc0c-8071-429f-aff6-2c79d48c185e");
+      await engine.rollbackUpdate("t");
+      rec.restore();
+      const [bound, plain] = rec.calls.map((c) => c.body as Record<string, unknown>);
+      ok("rollbackUpdate sends the confirmed target as expectToVersion", bound?.expectToVersion === "8e2dcc0c-8071-429f-aff6-2c79d48c185e" && JSON.stringify(bound?.components) === '["engine"]');
+      ok("rollbackUpdate with no confirmed target sends no expectToVersion", plain !== undefined && !("expectToVersion" in plain));
+    }
     restore = stub({ status: 200, text: JSON.stringify({ outcome: "applied" }) });
     const settled = await engine.settleUpdate("t");
     ok("settleUpdate parses the structured result", settled.status === "result" && settled.value.outcome === "applied");

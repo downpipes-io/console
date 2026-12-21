@@ -230,7 +230,39 @@ async function main(): Promise<void> {
     eq("deletePasskeyCredential body carries the credentialId", (cap.body as { credentialId?: string } | undefined)?.credentialId, "cred-123");
     const keys = cap.body && typeof cap.body === "object" ? Object.keys(cap.body as object) : [];
     ok("deletePasskeyCredential body has exactly one field (credentialId only)", keys.length === 1 && keys[0] === "credentialId");
-    eq("deletePasskeyCredential parses { deleted }", res.deleted, true);
+    eq("deletePasskeyCredential parses { deleted }", res.status === "applied" ? res.value.deleted : null, true);
+  }
+  {
+    // B-554: with Require Approver on, another member's passkey delete answers 202 { queued, id, ... } and
+    // removes nothing. It resolves to pending, never to { deleted }.
+    const { restore } = captureFetch(202, { queued: true, id: "chg_3", status: "pending", contentHash: "sha384:abc" });
+    const res = await engine.deletePasskeyCredential("cred-other").finally(restore);
+    eq("deletePasskeyCredential: a 202 resolves to pending with the change id", res.status === "pending" ? res.changeId : null, "chg_3");
+  }
+  {
+    const { restore } = captureFetch(202, { deleted: true });
+    let threw: unknown;
+    try {
+      await engine.deletePasskeyCredential("cred-other");
+    } catch (e) {
+      threw = e;
+    } finally {
+      restore();
+    }
+    ok("deletePasskeyCredential: a 202 without the queued body throws instead of reading as deleted", threw !== undefined);
+  }
+  {
+    // 403 stays a role denial, not a pending or a reason sentence.
+    const { restore } = captureFetch(403, { error: "forbidden" });
+    let threw: unknown;
+    try {
+      await engine.deletePasskeyCredential("cred-other");
+    } catch (e) {
+      threw = e;
+    } finally {
+      restore();
+    }
+    ok("deletePasskeyCredential: a 403 still throws", threw !== undefined);
   }
   {
     // The sole-Owner-last-passkey REFUSAL: a 4xx { error } must surface the engine's OWN reason in the
@@ -265,7 +297,7 @@ async function main(): Promise<void> {
     eq("deletePasskeyCredential: two requests were made (original + step-up retry)", calls.length, 2);
     ok("deletePasskeyCredential: the first request carried no step-up header", calls[0]?.headers["x-downpipes-stepup"] === undefined);
     eq("deletePasskeyCredential: the retry carried the single-use step-up token", calls[1]?.headers["x-downpipes-stepup"], "stepuptoken-deadbeef");
-    eq("deletePasskeyCredential: the retried revoke parses { deleted: true } (NOT a sign-out)", res.deleted, true);
+    eq("deletePasskeyCredential: the retried revoke parses { deleted: true } (NOT a sign-out)", res.status === "applied" ? res.value.deleted : null, true);
   }
   {
     // With no ceremony wired, a step-up 401 must still surface (not loop/retry) -- gatedFetch's documented
@@ -437,6 +469,48 @@ async function main(): Promise<void> {
     const bodyText = textOf(document.body);
     ok("B56: the success toast says recovery codes still work", bodyText.includes("Recovery codes still work"));
     ok("B56: the success toast never tells the operator to regenerate recovery codes", !/regenerate them/i.test(bodyText));
+  }
+
+  // ------------------------------------------------------------------------
+  console.log("\n-- B-554: a passkey revoke that the engine queues (202) is reported as waiting, never as revoked --");
+  // ------------------------------------------------------------------------
+  for (const mode of ["applied", "pending", "refused"] as const) {
+    installDomShim();
+    setCaller({ method: "passkey", email: "owner@example.com", role: "owner", groups: [], isOnlyOwner: false } as Caller);
+    let deleteCalls = 0;
+    const pkEngine = {
+      async listPasskeyCredentials() { return { credentials: [{ credentialId: "AAAAbbbbCCCCddddEEEE", createdAt: "2026-01-02T03:04:05Z", aaguid: "ZZZZ", transports: ["internal"], alg: -7 }] }; },
+      async listSessions() { return { sessions: [] }; },
+      async deletePasskeyCredential() {
+        deleteCalls++;
+        if (mode === "pending") return { status: "pending", changeId: "chg_4", raw: { queued: true, id: "chg_4" } };
+        if (mode === "refused") throw new Error("revoke passkey: cannot revoke the last passkey of the sole Owner: 400");
+        return { status: "applied", value: { deleted: true } };
+      },
+    } as unknown as EngineClient;
+    const section = sessionsAndPasskeysSection(pkEngine);
+    await flushAsync();
+    const beforeText = textOf(document.body);
+    const revokeBtn = qs(section, '[data-dp="access-security.button.revoke"]');
+    ok(`B-554 ${mode}: the passkey row offers Revoke`, revokeBtn !== null);
+    if (revokeBtn) click(revokeBtn);
+    await flushAsync();
+    const surface = qs(document.body, ".dialog--modal");
+    const confirmBtn = surface ? findButtonByText(surface, "Revoke passkey") : undefined;
+    if (confirmBtn) click(confirmBtn);
+    await flushAsync();
+    // Toasts from the earlier passes stay in the shared body, so each phrase is counted as NEW since this pass began.
+    const text = textOf(document.body);
+    const fresh = (s: string): boolean => text.split(s).length > beforeText.split(s).length;
+    eq(`B-554 ${mode}: the delete was sent once`, deleteCalls, 1);
+    if (mode === "pending") {
+      ok("B-554 pending: the operator is told the passkey revoke waits for a second approver", fresh("This passkey revoke is queued for approval."));
+      ok("B-554 pending: it is not reported as revoked or gone", !fresh("Passkey revoked.") && !fresh("already gone") && !fresh("Could not revoke"));
+    } else if (mode === "applied") {
+      ok("B-554 applied: the passkey is reported revoked", fresh("Passkey revoked."));
+    } else {
+      ok("B-554 refused: the refusal is shown, not a queued message", fresh("Could not revoke this passkey.") && !fresh("queued for approval"));
+    }
   }
 
   // ------------------------------------------------------------------------

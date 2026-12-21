@@ -26,7 +26,7 @@ import { engineFetch } from "./engine-fetch.ts";
 import { caller } from "../nav.ts";
 import { holdsFirstPartySession } from "../identity.ts";
 import type { Transport } from "./client-transport.ts";
-import type { PasskeyCredentialSummary } from "./types.ts";
+import type { MutationResult, PasskeyCredentialSummary } from "./types.ts";
 import type { SessionSummary } from "./types/passkey.ts";
 
 // csrfEcho reads the engine-issued double-submit token (the readable __Host-downpipes_csrf cookie the
@@ -163,7 +163,12 @@ export async function listPasskeyCredentials(t: Transport, email?: string): Prom
 // session's 401 { stepUpRequired } runs the WebAuthn re-auth ceremony and retries once, instead of
 // surfacing a bare 401 that this function's own error-folding below would otherwise misread as the
 // caller having been signed out.
-export async function deletePasskeyCredential(t: Transport, credentialId: string): Promise<{ deleted: boolean }> {
+//
+// With Require Approver on, deleting ANOTHER member's passkey is filed as a change request: the engine
+// answers 202 { queued: true, id, ... } and removes nothing. parseJsonOrPending separates that from the
+// applied 200, so a queued delete resolves to { status: "pending" } and is never read as { deleted }. A
+// member removing their own passkey is never queued and answers 200 as before.
+export async function deletePasskeyCredential(t: Transport, credentialId: string): Promise<MutationResult<{ deleted: boolean }>> {
   const r = await t.gatedFetch("/admin/passkey/credentials/delete", { method: "POST", headers: t.headers(), credentials: "include", body: JSON.stringify({ credentialId }) }, { adminOp: "passkey-revoke" });
   if (!r.ok) {
     // The sole-Owner-last-passkey refusal is a 400 { error } that is NOT a bare auth/transport fault, so its
@@ -175,5 +180,5 @@ export async function deletePasskeyCredential(t: Transport, credentialId: string
     if (reason !== null) throw new Error(`revoke passkey: ${reason}: ${r.status}`);
     return t.failResponse(r, "revoke passkey");
   }
-  return t.parseJson<{ deleted: boolean }>(r, "revoke passkey");
+  return t.parseJsonOrPending<{ deleted: boolean }>(r, "revoke passkey");
 }

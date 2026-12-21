@@ -458,11 +458,11 @@ export function isStepUpRequired(err: unknown): boolean {
 //
 // The record is a single slot, cleared when a ceremony STARTS and consumed when it is read, so a stale
 // reason can never be attached to a later failure. A step-up 401 with no reason recorded is a real state
-// (a token or Access session never runs a ceremony at all) and keeps the general advice. browser-refused
+// (an Access session never runs a ceremony at all; a token session records token-session) and keeps the general advice. browser-refused
 // and check-unavailable are kept distinct from no-assertion because a bare catch merging them into it
 // would make the copy below say something untrue about each: see stepUpFailureMessage for the sentence
 // each state gets and why the distinction matters.
-export type StepUpFailure = "begin-refused" | "no-passkey" | "no-assertion" | "finish-refused" | "browser-refused" | "check-unavailable";
+export type StepUpFailure = "begin-refused" | "no-passkey" | "no-assertion" | "finish-refused" | "browser-refused" | "check-unavailable" | "token-session";
 
 let stepUpFailure: StepUpFailure | null = null;
 
@@ -509,6 +509,12 @@ export function stepUpFailureMessage(reason: StepUpFailure): string {
       // Deliberately says what IS known and no more. The browser threw before opening a prompt, so no claim
       // is made about which passkeys this device holds, and no remedy is offered that would enrol another.
       return "Your browser refused the identity check, so nothing was changed. Your session is still active. The engine was reached and answered; this failed in the browser. Try another browser or device, and quote this page to support if it repeats.";
+    case "token-session":
+      // A session started with the shared admin token has no email and no passkey, so no ceremony can satisfy
+      // the check. The engine counts the sign-in itself as the fresh factor for five minutes; after that only a
+      // new token sign-in does. Naming a passkey here would send the operator to enrol one, which a token
+      // session cannot do.
+      return "This action needs a sign-in from the last five minutes, and a session started with the shared admin token is older than that, so nothing was changed. Your session is still active. Sign out, sign in with the token again, then repeat the action.";
     case "check-unavailable":
       return "The identity check could not be completed because the console did not get a usable answer from the engine, so nothing was changed. Your session is still active. Try again in a moment.";
     default:

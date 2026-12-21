@@ -78,7 +78,7 @@ export const notificationsScreen: Screen = {
     root.appendChild(
       pageHeader(
         "Notifications",
-        "Where alerts go and which events reach them. When you add the first channel and no rule exists, the engine adds a rule that sends failure and stale alerts to it. Success events reach a channel only through a rule that names them, one at a time or in a digest. This is your own configuration in your own account. The vendor never sends on your behalf, and a support bundle that you share holds only a redacted summary of it, with no addresses or keys.",
+        "Where alerts go and which events reach them. When you add the first channel and no rule exists, the engine adds a rule that sends every alert that can reach critical severity, plus stale-backup alerts, to it. Success events reach a channel only through a rule that names them, one at a time or in a digest. This is your own configuration in your own account. The vendor never sends on your behalf, and a support bundle that you share holds only a redacted summary of it, with no addresses or keys.",
       ),
     );
 

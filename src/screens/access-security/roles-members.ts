@@ -7,7 +7,7 @@
 import { h, svgIcon } from "../../lib/dom.ts";
 import { canDo, canCap, capGateReason, refuseWithReason } from "../common.ts";
 import { caller, goSignedOut, refreshIdentity } from "../../lib/nav.ts";
-import { errorStatus, isUnauthorised } from "../../lib/errors.ts";
+import { errorAnswered, errorStatus, isUnauthorised } from "../../lib/errors.ts";
 import { recordAdminWrite, recordContractSkew, writeOutcomeForStatus } from "../../lib/client-diag/ring.ts";
 import { codeBlock } from "../../components/code-block.ts";
 import { dataTable } from "../../components/data-table.ts";
@@ -403,11 +403,26 @@ function openOffboardModal(engine: EngineClient, email: string, ctx: OffboardCon
               skipped = fresh;
             } else {
               try {
-                revoked = await engine.revokeSignInFactors(email);
+                const rv = await engine.revokeSignInFactors(email);
+                if (rv.status === "pending") {
+                  // Approval switched on after the policy read: the engine filed the revoke and removed
+                  // nothing. The role removal is not sent, so a removal never runs ahead of the sign-in
+                  // revoke it was meant to follow. The operator removes the member once it is approved.
+                  surfacePendingChange("sign-in revoke");
+                  toast({ message: `${email} was not removed. Remove them after the sign-in revoke is approved.`, tone: "warn" });
+                  return true;
+                }
+                revoked = rv.value;
               } catch (err) {
                 if (isUnauthorised(err)) {
                   goSignedOut();
                   return true;
+                }
+                // A 202 the console cannot read: the engine may have queued the revoke, so "nothing was
+                // removed" would be a claim the console cannot back. Say the result is unknown.
+                if (errorAnswered(err)) {
+                  toast({ message: `The result of the sign-in revoke for ${email} is unknown. The member was not removed. Check Config approvals to see whether the revoke was queued.`, tone: "warn" });
+                  return false;
                 }
                 toast(offboardFailureToast("revoke", email, errorDetail(err)));
                 return false;
