@@ -26,5 +26,5 @@ export function encodeChangeHeader(change: ChangeRef): string {
   const bytes = new TextEncoder().encode(json);
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(bin).replace(/\+/g, "-").replace(/[/]/g, "_").replace(/=+$/, "");
 }

@@ -3,7 +3,7 @@
 //
 // WHAT THIS IS FOR, and it is not tidiness. Workflows can each declare their own NODE_VERSION, and
 // nothing tells a developer working locally when a workflow's declared version has drifted from theirs.
-// `engines` says `>=20`, which a machine running Node 25 satisfies, so the local runtime can be several
+// `engines` gives only a floor, which a machine running Node 25 satisfies, so the local runtime can be several
 // majors ahead of the one that gates while every declared constraint is met.
 //
 // That gap has a real cost: a coverage figure is a property of the runtime, so the same file can measure
@@ -78,3 +78,20 @@ if (wrong.length > 0) {
 }
 
 console.log(`ok   node-version: .nvmrc (${want}) matches all ${declared.length} workflow declaration(s)`);
+
+// "engines" states the Node floor for `npm run deploy`, which runs .ts files under plain node. Node does that
+// without a flag from 22.18 on the 22 line and from 23.6 on the 23 line; an earlier Node stops with
+// ERR_UNKNOWN_FILE_EXTENSION. package.json and the root package in package-lock.json carry the same range.
+const NODE_RANGE = ">=22.18.0 <23 || >=23.6.0";
+const readJson = (name) => JSON.parse(readFileSync(join(ROOT, name), "utf8"));
+const stated = [
+  { file: "package.json", range: readJson("package.json").engines?.node },
+  { file: "package-lock.json", range: readJson("package-lock.json").packages?.[""]?.engines?.node },
+];
+const off = stated.filter((s) => s.range !== NODE_RANGE);
+if (off.length > 0) {
+  console.error(`FAIL node-version: "engines.node" must read ${JSON.stringify(NODE_RANGE)}:\n`);
+  for (const s of off) console.error(`  ${s.file}: ${JSON.stringify(s.range) ?? "none"}`);
+  process.exit(1);
+}
+console.log(`ok   node-version: engines.node reads ${NODE_RANGE} in package.json and package-lock.json`);

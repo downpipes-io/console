@@ -35,10 +35,11 @@ import { goSignedOut, navigate } from "../lib/nav.ts";
 import { readRecoveryPosture } from "../lib/operational-key-posture.ts";
 import { destinationFromStatus } from "../lib/protection-statement.ts";
 import { autoRefreshToggle, getAutoRefresh, onAutoRefreshChange } from "../lib/refresh-pref.ts";
-import { canCap, capGateReason, pageHeader, requireEngine, type Screen, type ScreenAction } from "./common.ts";
+import { callerIsUnresolved, canCap, capGateReason, pageHeader, requireEngine, type Screen, type ScreenAction } from "./common.ts";
 import { openDetail } from "./sources-downpipes/detail.ts";
 import { openCreateWizard, openEditor, openImport, prefillFromQuery } from "./sources-downpipes/editor.ts";
 import { errMsg, loadingCount, type RunFacts, unreadFilterNote } from "./sources-downpipes/helpers.ts";
+import { awaitIdentity } from "./sources-downpipes/identity-wait.ts";
 import { buildTable, fillFreshness, FRESHNESS_FIRST_LOAD_BUDGET, FRESHNESS_STEADY_BUDGET, protectionSubtitle, trueEmpty } from "./sources-downpipes/table.ts";
 
 export { openBulkSummary } from "./sources-downpipes/detail.ts";
@@ -149,6 +150,11 @@ export function _testResetFreshnessPacing(): void {
 // patterns this screen owns (new / :id / :id/edit) have no outside caller today, so they stay inline.
 export const ROUTE_DOWNPIPES = "/downpipes";
 
+const HEADER_DESC = "Backup routes from your Cloudflare sources, data stores, Workers, media and account config, to your archive destination. Each downpipe runs on a schedule you set.";
+
+// latestRender numbers this screen's renders, so a render that has been replaced can tell.
+let latestRender = 0;
+
 export const sourcesDownpipesScreen: Screen = {
   // This screen owns the downpipes routes (list + new + detail + edit). The
   // integrator binds these from the descriptor; if both this and the B1
@@ -173,6 +179,22 @@ export const sourcesDownpipesScreen: Screen = {
     const detailId = pattern === "/downpipes/:id" ? ctx.params.id : undefined;
     const editId = isEdit ? ctx.params.id : undefined;
 
+    // A render is replaced by a newer render of this screen, or by the operator leaving its path. A
+    // replaced render opens no surface, says nothing and navigates nowhere.
+    const herePath = (): string => (typeof location === "undefined" ? "" : location.pathname);
+    const renderedPath = herePath();
+    const renderNo = ++latestRender;
+    const isCurrent = (): boolean => renderNo === latestRender && herePath() === renderedPath;
+
+    // The create, edit and import routes act on the caller's permission, so they decide nothing until the
+    // identity read has answered. An unread role is neither a permission nor a refusal.
+    if ((isCreate || isEdit || ctx.query.get("action") === "import") && callerIsUnresolved()) {
+      const waitRegion = h("div", { class: "async-region" });
+      root.append(pageHeader("Downpipes", HEADER_DESC), waitRegion);
+      awaitIdentity(waitRegion, isCurrent);
+      return root;
+    }
+
     // Header: ONE primary action. Too many header buttons leave their order unclear, so this
     // screen keeps a single primary action. Picking and attaching sources
     // is the Sources screen's job; this screen manages routes and creates new ones.
@@ -192,11 +214,7 @@ export const sourcesDownpipesScreen: Screen = {
     // The residency and verification claims live on the destination surfaces (an S3
     // destination CAN leave the account; this header must not overclaim for it).
     root.appendChild(
-      pageHeader(
-        "Downpipes",
-        "Backup routes from your Cloudflare sources, data stores, Workers, media and account config, to your archive destination. Each downpipe runs on a schedule you set.",
-        headerActions,
-      ),
+      pageHeader("Downpipes", HEADER_DESC, headerActions),
     );
 
     // Section landmark below the h1: the table region gets a real h2 so
@@ -402,6 +420,7 @@ export const sourcesDownpipesScreen: Screen = {
     // with it. Does NOT paint (see paintList): a fresh fetch paints earlier so fillFreshness can read
     // the table's visible rows, and painting twice would rebuild a large table for nothing.
     const afterListLoaded = (list: DownpipeState[]): void => {
+      if (!isCurrent()) return;
       // Start the standing auto-refresh now that a list is in hand.
       schedulePoll(list);
 

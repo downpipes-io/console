@@ -9,9 +9,11 @@
 import { h } from "../../lib/dom.ts";
 import { goSignedOut } from "../../lib/nav.ts";
 import { isUnauthorised } from "../../lib/errors.ts";
-import { field, validateForm } from "../../components/field.ts";
+import { field, validateForm, type Field } from "../../components/field.ts";
+import { consoleVersion } from "../../lib/console-version.ts";
 import { confirmModal } from "../../components/modal.ts";
 import { toast } from "../../components/toast.ts";
+import { canCap, capGateReason, refuseWithReason } from "../common.ts";
 import {
   renderUpdateSteps,
   componentRows,
@@ -19,11 +21,46 @@ import {
   standaloneRollbackOutcomeLine,
   consoleRollbackOutcomeLine,
   updateRefusalText,
+  UPDATE_MANAGE_CAP,
+  validReleaseVersion,
   type UpdateBodyEnv,
 } from "./shared.ts";
 import { runLiveApplyFlow } from "./update-apply-flow.ts";
 import { confirmEngineRollback } from "./update-rollback-confirm.ts";
-import type { EngineClient, UpdateComponentId, UpdateStatus } from "../../api.ts";
+import type { EngineClient, UpdateComponentId, UpdateStatus, UpdateStatusRecord } from "../../api.ts";
+
+// componentTokenField is the one-shot token field of the per-component actions. Its value is read into a LOCAL
+// at click time, passed to the one call and never stored (the same custody as every deploy-token field here).
+// The disclosure and the standalone console rollback both build it; the screen mounts only one of the two.
+function componentTokenField(): Field {
+  const tokenField = field({
+    id: "update-component-token",
+    label: "One-shot deploy token",
+    type: "password",
+    placeholder: "Paste your Cloudflare API token",
+    hint: "The same Cloudflare API token (\"Edit Cloudflare Workers\"). If your engine binds a Secrets Store secret as a backup source, add Secrets Store edit to the token as well: the upload-version step refuses without it. Used once for the action you press, then discarded; never stored, logged, or sent to the vendor.",
+    doc: { href: "https://docs.downpipes.io/operations/update-channel-applying", anchor: "what-the-operator-does" },
+    autocomplete: "off",
+    validate: (v) => (v.length >= 1 ? null : "Paste the deploy token to run a per-component action."),
+  });
+  return tokenField;
+}
+
+// takeToken reads the pasted token and empties the field in the same step, so whatever the call answers, the
+// token is no longer in the page's form.
+function takeToken(tokenField: Field): string {
+  const token = tokenField.value();
+  tokenField.control.value = "";
+  return token;
+}
+
+// rollbackConfirmCopy is the confirm a per-component rollback asks for, shared by every surface that offers one.
+function rollbackConfirmCopy(label: string): { title: string; body: string } {
+  return {
+    title: `Roll back the ${label.toLowerCase()}`,
+    body: `Roll the ${label.toLowerCase()} back to its previous version? This re-deploys the prior ${label.toLowerCase()} code; your data and recovery are unaffected.`,
+  };
+}
 
 // componentAdvancedSection builds the disclosure, or returns null when the engine sent no components map
 // (the caller then appends nothing; nothing component-aware may render without it). Owner+compat gating is
@@ -45,18 +82,8 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
     ),
   );
 
-  // The one-shot token field for whichever per-component action is pressed. Read into a LOCAL at click
-  // time, passed to the one call, never stored (the same custody as every deploy-token field here).
-  const tokenField = field({
-    id: "update-component-token",
-    label: "One-shot deploy token",
-    type: "password",
-    placeholder: "Paste your Cloudflare API token",
-    hint: "The same Cloudflare API token (\"Edit Cloudflare Workers\"). If your engine binds a Secrets Store secret as a backup source, add Secrets Store edit to the token as well: the upload-version step refuses without it. Used once for the action you press, then discarded; never stored, logged, or sent to the vendor.",
-    doc: { href: "https://docs.downpipes.io/operations/update-channel-applying", anchor: "what-the-operator-does" },
-    autocomplete: "off",
-    validate: (v) => (v.length >= 1 ? null : "Paste the deploy token to run a per-component action."),
-  });
+  // One token field for whichever per-component action is pressed.
+  const tokenField = componentTokenField();
   inner.appendChild(tokenField.el);
 
   const actions = h("div", { style: "display:flex;gap:var(--space-2);flex-wrap:wrap;align-items:center;margin-top:var(--space-3)" });
@@ -69,7 +96,7 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
   // disabled for the duration (one in-flight per-component action at a time; they share the one region).
   const withToken = (run: (token: string) => Promise<void>): void => {
     if (!validateForm([tokenField])) return;
-    const token = tokenField.value();
+    const token = takeToken(tokenField);
     setBusy(true);
     void run(token).finally(() => setBusy(false));
   };
@@ -104,10 +131,7 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
     rbBtn.addEventListener("click", () => {
       if (!validateForm([tokenField])) return;
       void (async () => {
-        const confirmOpts = {
-          title: `Roll back the ${label.toLowerCase()}`,
-          body: `Roll the ${label.toLowerCase()} back to its previous version? This re-deploys the prior ${label.toLowerCase()} code; your data and recovery are unaffected.`,
-        };
+        const confirmOpts = rollbackConfirmCopy(label);
         const okToRun =
           id === "engine"
             ? await confirmEngineRollback(engine, { ...confirmOpts, components: ["engine"] })
@@ -123,6 +147,78 @@ export function componentAdvancedSection(engine: EngineClient, updates: UpdateSt
   inner.appendChild(actions);
   details.appendChild(inner);
   return details;
+}
+
+// consoleRollbackTarget is the console version id a console rollback would change to, or null where there is
+// none. The engine's consoleRollbackTargetFrom (engine src/admin/router-updates-components.ts) takes
+// lastConsole.fromVersion after these three outcomes and after "rolled-back", whose target is the version
+// already running.
+export function consoleRollbackTarget(updateState: UpdateStatusRecord | null): string | null {
+  const last = updateState?.lastConsole;
+  const outcome = last?.outcome;
+  if (outcome !== "applied" && outcome !== "applied-unconfirmed" && outcome !== "rollback-failed") return null;
+  const target = last?.fromVersion?.trim() ?? "";
+  return target === "" ? null : target;
+}
+
+// consoleReleaseOf is the release number the engine recorded for one console version id, or null. The history
+// entry of a console apply carries the id it uploaded (toVersion) beside the release it uploaded
+// (recommendedVersion). A rollback's own entry carries an id there, which validReleaseVersion refuses.
+export function consoleReleaseOf(updateState: UpdateStatusRecord | null, versionId: string): string | null {
+  for (const entry of updateState?.history ?? []) {
+    if (entry.component !== "console" || entry.toVersion !== versionId) continue;
+    const release = validReleaseVersion(entry.recommendedVersion);
+    if (release !== null) return release;
+  }
+  return null;
+}
+
+// standaloneConsoleRollback is the console rollback for when no update card is shown, and so no per-component
+// disclosure: after a console update with nothing newer offered. It returns null where the engine holds no
+// console target. The caller mounts it only without the card, so the screen never carries two of these buttons.
+// Owner-gated like the engine route; a caller without the capability sees it refused, with the reason.
+export function standaloneConsoleRollback(engine: EngineClient, updateState: UpdateStatusRecord | null, reload: () => void): HTMLElement | null {
+  const target = consoleRollbackTarget(updateState);
+  if (target === null) return null;
+  // One release can be uploaded twice, so a recorded release that is the running one names no destination.
+  const recorded = consoleReleaseOf(updateState, target);
+  const release = recorded === consoleVersion() ? null : recorded;
+  const canManage = canCap(UPDATE_MANAGE_CAP);
+
+  const card = h("div", { class: "card measure", style: "margin-top:var(--space-4)" });
+  card.appendChild(h("div", { class: "card__header" }, h("h3", { class: "card__title" }, "Console rollback")));
+  const destination = release !== null ? `Goes back to console version ${release}.` : `Goes back to the previous console version (id ${target}).`;
+  card.appendChild(h("p", { style: "color:var(--text)" }, `${destination} This re-deploys the console code only; your data and recovery are unaffected.`));
+  if (!canManage) {
+    card.appendChild(h("p", { class: "field__hint", style: "margin-top:var(--space-2)" }, `Rolling back the console is owner only. ${capGateReason(UPDATE_MANAGE_CAP)}`));
+  }
+
+  const tokenField = componentTokenField();
+  card.appendChild(h("div", { style: "margin-top:var(--space-3)" }, tokenField.el));
+
+  const out = h("div", { role: "status", "aria-live": "polite", style: "margin-top:var(--space-3)" });
+  const button = h(
+    "button",
+    { "data-dp": "licence.button.standalone-console-rollback", class: "btn btn--secondary btn--sm", type: "button", style: "margin-top:var(--space-3)" },
+    "Roll back console",
+  ) as HTMLButtonElement;
+
+  async function confirmThenRollback(): Promise<void> {
+    if (!validateForm([tokenField])) return;
+    const ok = await confirmModal({ ...rollbackConfirmCopy(componentLabel("console")), confirmLabel: "Roll back", variant: "danger" });
+    if (!ok) return;
+    const token = takeToken(tokenField);
+    button.disabled = true;
+    // A console revert re-renders nothing: its outcome and reload note stay, and focus stays in the card.
+    await rollbackComponent(engine, out, token, "console", reload, () => {});
+    button.disabled = false;
+  }
+
+  if (canManage) button.addEventListener("click", () => void confirmThenRollback());
+  else refuseWithReason(button, capGateReason(UPDATE_MANAGE_CAP));
+  card.appendChild(button);
+  card.appendChild(out);
+  return card;
 }
 
 // rollbackComponent runs one per-component rollback and renders the outcome into the shared region. The

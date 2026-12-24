@@ -41,6 +41,10 @@ import { NAV, type NavItem } from "../src/shell/nav.ts";
 import type { UpdateStatus } from "../src/api.ts";
 import * as store from "../src/lib/store.ts";
 import { openDetail } from "../src/screens/sources-downpipes/detail.ts";
+import { Router } from "../src/lib/router.ts";
+import { paintScreen } from "../src/lib/app-paint.ts";
+import { signedOutScreen } from "../src/screens/signed-out.ts";
+import { makeScreenContext, requireEngine, type Screen } from "../src/screens/common.ts";
 import { closeAllOverlays } from "../src/components/dialog.ts";
 import { verdictReached } from "./lib/verdict-guard.ts"; // ARMS the completion guard: see test/lib/verdict-guard.ts
 
@@ -523,6 +527,97 @@ console.log("-- post-navigation focus survives a REAL onClose-driven navigation 
   closeAllOverlays();
   document.body.removeChild(table);
   document.body.removeChild(stubMain);
+}
+
+console.log("-- a render that navigated does not mount its stale page (the signed-out stub over the sign-in screen) --");
+{
+  // The real Router, the real nav bridge and the real paintScreen (the function app.ts's renderScreen
+  // mounts through), with only the browser location/history and the shell's two mount calls faked. A screen
+  // that navigates from inside render() has its target painted at once; the page it then returns must not be
+  // mounted over that target, and the stale route's afterEach must not run after the target's.
+  const g = globalThis as unknown as { location: unknown; history: unknown };
+  const realLocation = g.location;
+  const realHistory = g.history;
+  const loc = { protocol: "https:", pathname: "/", search: "", hash: "" };
+  const setUrl = (url: string): void => {
+    const u = new URL(url, "https://console.test");
+    loc.pathname = u.pathname;
+    loc.search = u.search;
+    loc.hash = u.hash;
+  };
+  g.location = loc;
+  g.history = { pushState: (_s: unknown, _t: string, url: string) => setUrl(url), replaceState: (_s: unknown, _t: string, url: string) => setUrl(url) };
+  clearLeaveGuard();
+  store.signOut(); // earlier arms connected an engine; the last arm of this block needs none, so requireEngine redirects
+
+  const mounted: string[] = [];
+  const titles: string[] = [];
+  const shell = {
+    setTitle: (t: string): void => void titles.push(t),
+    setMain: (node: Node): void => void mounted.push((node as HTMLElement).id),
+  };
+  const signIn: Screen = { route: "/passkey", title: "Sign in", measure: "prose", actions: [], render: () => h("main", { id: "sign-in" }) };
+  const setup: Screen = { route: "/setup", title: "Setup", measure: "full", actions: [], render: () => h("main", { id: "setup" }) };
+  const needsEngine: Screen = {
+    route: "/runs",
+    title: "Runs",
+    measure: "wide",
+    actions: [],
+    render: () => {
+      const engine = requireEngine();
+      const root = h("div", { id: "runs-stale" });
+      if (!engine) return root;
+      return root;
+    },
+  };
+  const router = new Router();
+  const afterEach: string[] = [];
+  for (const screen of [signedOutScreen, signIn, setup, needsEngine]) {
+    router.add(screen.route as string, (match) => {
+      paintScreen(router, shell, screen, makeScreenContext(match, { engine: store.getEngine(), caller: null, navigate: (to, o) => router.navigate(to, o) }));
+    });
+  }
+  router.afterEach((m) => void afterEach.push(m.pattern));
+  installNav({
+    navigate: (to, o) => router.navigate(to, o),
+    onUnauthorised: () => {},
+    refreshIdentity: async () => {},
+    onAuthenticated: async () => {},
+    signOut: () => {},
+  });
+  const eq = (name: string, actual: string, expected: string): void => ok(`${name} (got "${actual}", want "${expected}")`, actual === expected);
+  const reset = (): void => {
+    mounted.length = 0;
+    titles.length = 0;
+    afterEach.length = 0;
+  };
+
+  ok("(setup) no engine is connected, so requireEngine redirects", store.getEngine() === null);
+
+  reset();
+  router.navigate("/signed-out?next=%2Fdownpipes");
+  ok("/signed-out lands on the sign-in URL with its next= kept", loc.pathname === "/passkey" && loc.search === "?next=%2Fdownpipes");
+  eq("the screen mounted is the sign-in screen, and the signed-out stub is never mounted over it", mounted.join(","), "sign-in");
+  eq("the title is the sign-in screen's, not Signed out", titles.join(","), "Sign in");
+  eq("afterEach ran once, for the sign-in route, not again for the stale /signed-out resolution", afterEach.join(","), "/passkey");
+
+  reset();
+  router.navigate("/signed-out?next=%2F%2Fevil.example%2Fx");
+  ok("an off-origin next= is still reduced to /", loc.pathname === "/passkey" && loc.search === "?next=%2F");
+  eq("...and the sign-in screen is again the only thing mounted", mounted.join(","), "sign-in");
+
+  reset();
+  router.navigate("/runs");
+  ok("requireEngine with no engine lands on /setup", loc.pathname === "/setup");
+  eq("the setup screen is what is mounted, not the empty page the Runs render returned", mounted.join(","), "setup");
+  eq("afterEach ran for /setup only, so the chrome is not set again for the stale /runs", afterEach.join(","), "/setup");
+
+  reset();
+  router.navigate("/passkey");
+  eq("a render that does not navigate still mounts and still runs afterEach", `${mounted.join(",")}|${afterEach.join(",")}`, "sign-in|/passkey");
+
+  g.location = realLocation;
+  g.history = realHistory;
 }
 
 verdictReached(failures); // the verdict is now DECLARED, so a silent exit 0 cannot pass as green

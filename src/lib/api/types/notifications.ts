@@ -65,7 +65,7 @@ export interface NotifyChannelInput {
 // in NOTIFY_EVENTS (screens/notifications/shared.ts) alongside each event's label: backup-failure,
 // restore-test-fail, recovery-code-abuse, canary-dead, update-rollback-needed = critical; backup-stale,
 // source-detached, backup-volume-regression, credential-expiry, recovery-code-used, dual-control-disabled,
-// scim-owner-demoted, update-available, auth-credential-change, dest-change, sign-in-new-context,
+// scim-owner-demoted, update-available, update-unconfirmed, auth-credential-change, dest-change, sign-in-new-context,
 // replication-degraded, run-at-risk-eviction, posture-regression(default) = warning; backup-success,
 // restore-test-pass, restore-applied, role-change, canary-recovered = info.
 //
@@ -84,7 +84,7 @@ export type NotifyEvent =
   | "credential-expiry" | "posture-regression" | "role-change" | "auth-credential-change" | "dest-change"
   | "sign-in-new-context" | "recovery-code-used" | "recovery-code-abuse"
   | "canary-dead" | "canary-recovered" | "dual-control-disabled" | "retention-armed-alone" | "scim-owner-demoted"
-  | "update-available" | "update-rollback-needed"
+  | "update-available" | "update-unconfirmed" | "update-rollback-needed"
   | "replication-degraded" | "run-at-risk-eviction"
   // The three attended RUNLOG actions (Owner-only, step-up): a re-sign of a signature that did not verify,
   // a reset of a destination's anti-rollback floor, and a relink of one downpipe's anomalous chain. All
