@@ -215,7 +215,7 @@ function renderList(engine: EngineClient, changes: ConfigChange[], me: string | 
       gateOn === true
         ? "Dual-control approval is on and the queue is clear: nothing is waiting for a second approver."
         : gateOn === false
-          ? "Dual-control approval is currently off, so most config changes apply immediately and nothing queues here. A change that grants the Owner role, or takes it away from a current Owner, still queues once a second Owner exists. Turn dual control on to require a second approver for every change."
+          ? "Dual-control approval is currently off, so most config changes apply immediately and nothing queues here. A change that grants the Owner role, or takes it away from a current Owner, still queues once a second Owner exists. Turn dual control on to require a second approver for the config changes it covers."
           : "When dual-control approval is on, a config change (saving a downpipe, a role, a notification rule, and so on) is queued here for a second approver instead of applying immediately. There is nothing waiting right now.";
     // When the gate is off, offer the real action: a button that deep-links to the Security Centre
     // toggle (opens + scrolls to it), instead of plain copy that left owners hunting for it.

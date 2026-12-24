@@ -12,6 +12,33 @@ versioned independently in the `downpipe` repository's archive format specificat
 identifier is a key-derivation label rather than a name, so a stale copy of it here does
 not misname anything, it describes keys that derive to different bytes.
 
+## [0.2.11] - 2026-12-27
+
+### Changed
+
+- The console supports engine 0.3.9 to 0.3.11. The demo names 0.3.10 as the engine release before 0.3.11.
+- The demo and the tour count 309 Cloudflare configuration surfaces.
+- Notification rules can select the Update unconfirmed event, a warning that engine 0.3.11 raises when it cannot confirm an update it kept. It has its own label in the rule picker and the severity catalogue.
+- The rule form offers only the alert events the connected engine knows. It offers Update unconfirmed when the engine reports release 0.3.11 or later, and hides it while the engine's release cannot be read. A rule that already names the event keeps it.
+- The cost presets for Cloudflare R2 and Amazon S3 Standard carry a 10 November 2026 price check date and name the published list each is taken from.
+- `npm run deploy` needs Node.js 22.18 or later (on the 23 line, 23.6 or later). `package.json` states this requirement.
+- The console release page gives the full `cosign verify-blob` command, with the signing identity and issuer.
+
+### Fixed
+
+- A screen that redirects while it opens shows the screen it redirects to. `/signed-out` shows the sign-in screen, and a screen that needs an engine shows Setup when no engine is connected.
+- Opening or reloading the new downpipe, edit downpipe or import page directly keeps the address and waits for the console to read your role. It then opens the form for a role that holds the permission, and offers a retry if the role cannot be read.
+- When no update is offered, the Licence and updates page shows a Roll back console control if the engine records an earlier console version to return to. The control names the earlier release, or gives the version id where the record names no other release. It is not shown once the engine records a rollback to that version.
+- A console rollback that the engine cannot confirm is reported as sent and unconfirmed, with a prompt to reload the page and check the console version.
+- The deploy token field for a per-component action or a console rollback empties as soon as the action takes the token.
+
+### Dependencies
+
+- fast-uri 3.1.9, undici 7.30.1, zod 4.6.7 and qs 6.16.1 in the build tooling, set through npm `overrides` entries.
+- glob 14.0.9 and minimatch 11.0.13 in the build tooling, set through scoped npm `overrides` entries.
+- Vite 8.1.7 in the build tooling, set through an npm `overrides` entry, with semver 6.3.2 and 7.8.6.
+- cross-spawn 7.1.2 and ws 8.23.2 in the build tooling.
+
 ## [0.2.10] - 2026-10-25
 
 ### Added
@@ -705,6 +732,7 @@ Its changes ship in the 0.2.6 release.
 - Stray `coverage/` output that had been tracked in version control despite the ignore
   rule.
 
+[0.2.11]: https://github.com/downpipes-io/console/releases/tag/v0.2.11
 [0.2.10]: https://github.com/downpipes-io/console/releases/tag/v0.2.10
 [0.2.9]: https://github.com/downpipes-io/console/releases/tag/v0.2.9
 [0.2.8]: https://github.com/downpipes-io/console/releases/tag/v0.2.8

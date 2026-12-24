@@ -52,6 +52,7 @@ import { activationSection } from "./activation.ts";
 import { renderReleaseMetadata, updateControl } from "./update.ts";
 import { supportNoticeBanner } from "./support-notice.ts";
 import { rollbackControl, type RollbackUrgentInfo } from "./rollback.ts";
+import { standaloneConsoleRollback } from "./update-components-advanced.ts";
 import { renderEnterpriseBody, renderProvenanceBody } from "./provenance.ts";
 import type { EngineClient } from "../../api.ts";
 
@@ -395,6 +396,13 @@ function updatesSection(engine: EngineClient, data: LicenceData, reload: () => v
   // affordance, not two). Owner-gated; the engine enforces and is the authority on whether a target exists.
   if (!urgentInfo && standaloneRollbackOffered(data.updateState)) {
     upd.appendChild(rollbackControl(engine, { urgent: false }, reload));
+  }
+
+  // The card's disclosure carries the console rollback while an update is offered. With no card, it stands here,
+  // so that a console update with nothing newer offered can still be rolled back.
+  if (ctrlState.kind === "none") {
+    const consoleRollback = standaloneConsoleRollback(engine, data.updateState, reload);
+    if (consoleRollback) upd.appendChild(consoleRollback);
   }
   return upd;
 }

@@ -25,7 +25,7 @@ import {
   clearSessionData,
 } from "./lib/store.ts";
 import { isUnauthorised } from "./lib/errors.ts";
-import { installNav, recordNav, navigate, intendedNextFrom, leaveGuardAllows } from "./lib/nav.ts";
+import { installNav, recordNav, navigate, intendedNextFrom, leaveGuardAllows, type IdentityRead } from "./lib/nav.ts";
 import { closeAllOverlays } from "./components/dialog.ts";
 import { startRecoveryWatch } from "./lib/recovery-watch.ts";
 import {
@@ -44,6 +44,7 @@ import {
   makeScreenContext, screenRoutes, routesOf, type Screen,
 } from "./screens/common.ts";
 
+import { paintScreen } from "./lib/app-paint.ts";
 import { SCREENS, REGISTRY, FULL_BLEED, CEREMONY_PATTERNS } from "./lib/app-registry.ts";
 import { installExternalLinkInterstitial } from "./lib/app-external-link.ts";
 import { buildCallerFromWhoami } from "./lib/app-identity.ts";
@@ -168,7 +169,7 @@ async function bootInner(): Promise<void> {
   // 6. Identity: resolve the verified caller in the background (honest degrade until whoami is
   //    available, never a faked identity). The FIRST resolve applies the caller's per-role landing +
   //    view mode; thereafter a refresh only updates the chip + the rail.
-  void resolveIdentity(shell, router);
+  void readIdentity(shell, router);
 
   // 6b. START THE RECOVERY WATCH. The engine latches recoveryRequired out of band (its */15 cron health
   //     pass detects control-plane amnesia), so this is a standing condition that can turn true while a
@@ -180,7 +181,7 @@ async function bootInner(): Promise<void> {
   startRecoveryWatch({
     engine: () => getEngine(),
     onReconciled: () => {
-      void resolveIdentity(shell, router);
+      void readIdentity(shell, router);
     },
   });
 
@@ -191,7 +192,7 @@ async function bootInner(): Promise<void> {
   //    and the gates fall back to the fail-closed viewer default rather than the prior authority.
   //    A normal restore (still signed in) re-resolves to the same authority and is a no-op render.
   window.addEventListener("pageshow", (e) => {
-    if (e.persisted) void resolveIdentity(shell, router);
+    if (e.persisted) void readIdentity(shell, router);
   });
 }
 
@@ -202,7 +203,11 @@ function buildNavBridge(shell: Shell, router: Router): Parameters<typeof install
   return {
     navigate: (to, opts) => router.navigate(to, opts),
     onUnauthorised: () => routeToSignIn(router),
-    refreshIdentity: () => resolveIdentity(shell, router),
+    refreshIdentity: async () => {
+      await readIdentity(shell, router);
+    },
+    identityRead: (fresh) => readIdentity(shell, router, fresh),
+    identityReadRunning: () => identityInFlight !== null,
     // The REAL sign-out, shared with the shell account menu (wireShell): screens (the
     // Settings and Access "Sign out" buttons) and the palette's auth.sign-out all run
     // the same path, so a "Sign out" control never leaves the session live behind Back.
@@ -218,7 +223,7 @@ function buildNavBridge(shell: Shell, router: Router): Parameters<typeof install
     onAuthenticated: async (next: string) => {
       const to = next?.startsWith("/") && !next.startsWith("//") ? next : "/";
       router.navigate(to, { replace: true });
-      await resolveIdentity(shell, router);
+      await readIdentity(shell, router);
     },
   };
 }
@@ -445,9 +450,9 @@ function renderScreen(shell: Shell, router: Router, screen: Screen, match: Route
       caller: getCaller(),
       navigate: (to, opts) => router.navigate(to, opts),
     });
-    const node = screen.render(ctx);
-    if (!renderOpts?.quiet) shell.setTitle(screen.title);
-    shell.setMain(node, screen.measure, renderOpts);
+    // A render that navigated elsewhere has already had its target painted; its own page is stale and is not
+    // mounted (lib/app-paint.ts), and the screen now on display recorded itself below.
+    if (!paintScreen(router, shell, screen, ctx, renderOpts)) return;
     // Record what is now on screen and the identity it was gated against, so resolveIdentity can re-render
     // THIS screen once the verified caller lands. After a successful paint only: a render that threw 401
     // above redirected to sign-in, which paints (and records) the sign-in screen instead.
@@ -557,6 +562,26 @@ function wireShell(shell: Shell, router: Router): void {
   }
 }
 
+// identityInFlight is the identity read now running, so a route that waits for the answer
+// (screens/sources-downpipes/identity-wait.ts) adopts it instead of sending a second one.
+let identityInFlight: Promise<IdentityRead> | null = null;
+
+// Reads are numbered as they are sent. One that ends after a later one has ended changes nothing, and
+// answers as that later one did.
+let identitySent = 0;
+let identityEnded: { sent: number; outcome: IdentityRead } = { sent: 0, outcome: "unresolved" };
+
+// readIdentity is the one way the app reads the identity. fresh false adopts a read already running.
+function readIdentity(shell: Shell, router: Router, fresh = true): Promise<IdentityRead> {
+  if (!fresh && identityInFlight !== null) return identityInFlight;
+  const read = resolveIdentity(shell, router);
+  identityInFlight = read;
+  void read.finally(() => {
+    if (identityInFlight === read) identityInFlight = null;
+  });
+  return read;
+}
+
 // resolveIdentity asks the engine for the verified caller (whoami, D1). On success
 // the shell shows the real identity, role and (later) session expiry. On a 404/501
 // or a transient network failure it degrades honestly: the shell shows "Identity from
@@ -568,11 +593,14 @@ function wireShell(shell: Shell, router: Router): void {
 // role with a non-Overview landing opens the operator there IF they are still on the default entry
 // ("/"). The landing redirect is one-time (firstIdentityApplied) and only from "/", so a deep link
 // is never overridden and a later role-change refresh never yanks the operator off their screen.
-async function resolveIdentity(shell: Shell, router: Router): Promise<void> {
+async function resolveIdentity(shell: Shell, router: Router): Promise<IdentityRead> {
   const engine = getEngine();
-  if (!engine) return;
+  if (!engine) return "unresolved";
+  const sent = ++identitySent;
   try {
     const who = await engine.whoami();
+    if (sent < identityEnded.sent) return identityEnded.outcome;
+    identityEnded = { sent, outcome: "resolved" };
     const caller = buildCallerFromWhoami(who);
     setCaller(caller);
     setWhoamiAvailable(true);
@@ -647,7 +675,10 @@ async function resolveIdentity(shell: Shell, router: Router): Promise<void> {
     // changed or a first-resolve landing redirect already repainted, and it can never enable owner controls
     // before the caller is confirmed (it runs only here, in the success branch, from the verified caller).
     reRenderCurrentScreenForResolvedIdentity(shell, router, currentScreenWasBlind);
+    return "resolved";
   } catch (err) {
+    if (sent < identityEnded.sent) return identityEnded.outcome;
+    identityEnded = { sent, outcome: isUnauthorised(err) ? "signed-out" : "unresolved" };
     if (isUnauthorised(err)) {
       // The session is not valid; the next guarded navigation will route to
       // signed-out. Keep the honest degrade in the chip meanwhile.
@@ -657,7 +688,7 @@ async function resolveIdentity(shell: Shell, router: Router): Promise<void> {
       // expired, and a signal that fires on the healthy path devalues the one below.
       clearSessionData(); // the server ended the session; purge what the browser held for it
       shell.setCaller(null, false);
-      return;
+      return "signed-out";
     }
     // whoami absent (D1 pending) or transient: honest degrade, never a faked role.
     //
@@ -685,6 +716,7 @@ async function resolveIdentity(shell: Shell, router: Router): Promise<void> {
     setIdentityFault(identityFaultFrom(faultClassForError(err)));
     setWhoamiAvailable(false);
     shell.setCaller(null, false);
+    return "unresolved";
   }
 }
 

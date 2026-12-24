@@ -955,9 +955,8 @@ export function consoleRollbackOutcomeLine(r: StandaloneRollbackResult): string 
     case "reverted":
       return "Console rolled back. Reload this page to make sure you are on the served version; your data and recovery were never affected.";
     case "reverted-unverified":
-      return r.reason
-        ? `Console rolled back, though the engine could not confirm it (${r.reason}). Reload this page to check; your data and recovery were never affected.`
-        : "Console rolled back, though the engine could not confirm it. Reload this page to check; your data and recovery were never affected.";
+      // The engine's reason is not repeated: one of its two reads as a finished rollback. The steps below show it.
+      return "The console rollback was sent, but the engine could not confirm which console version is live. Reload this page and check the console version; your data and recovery were never affected.";
     case "already":
       return "The console is already on the prior version; nothing was changed.";
     case "no-target":
