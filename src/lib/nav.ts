@@ -15,6 +15,9 @@ import type { Caller } from "./api/types/who.ts";
 import { getCaller, isWhoamiAvailable } from "./caller-state.ts";
 import { recordBootClass } from "./client-diag/ring.ts";
 
+// What an identity read ended with: the caller is known, the read gave no answer, or the session is over.
+export type IdentityRead = "resolved" | "unresolved" | "signed-out";
+
 interface NavBridge {
   navigate: (to: string, opts?: { replace?: boolean }) => void;
   // Route a thrown 401 to the signed-out screen, preserving the intended URL so
@@ -41,6 +44,11 @@ interface NavBridge {
   // locks and the route gate from it. Resolves when the read has landed. Optional so a validator that
   // installs a bare bridge needs no stub; absent, a request resolves at once and reads nothing.
   refreshSetup?: () => Promise<void>;
+  // The identity read now running, or a new one when none is; fresh sends a new one regardless. Optional
+  // for the same reason as refreshSetup; absent, it answers unresolved.
+  identityRead?: (fresh: boolean) => Promise<IdentityRead>;
+  // Whether an identity read is running now. Optional likewise; absent, it answers no.
+  identityReadRunning?: () => boolean;
 }
 
 const bridge: Required<NavBridge> = {
@@ -50,6 +58,8 @@ const bridge: Required<NavBridge> = {
   onAuthenticated: async () => {},
   signOut: () => {},
   refreshSetup: async () => {},
+  identityRead: async () => "unresolved",
+  identityReadRunning: () => false,
 };
 
 // installed says whether app.ts has handed this bridge its REAL handlers yet. Until it has, every
@@ -78,6 +88,8 @@ export function installNav(b: NavBridge): void {
   bridge.onAuthenticated = b.onAuthenticated;
   bridge.signOut = b.signOut;
   bridge.refreshSetup = b.refreshSetup ?? (async () => {});
+  bridge.identityRead = b.identityRead ?? (async () => "unresolved");
+  bridge.identityReadRunning = b.identityReadRunning ?? (() => false);
   installed = true;
 }
 
@@ -289,6 +301,16 @@ export function requestSetupRefresh(): Promise<void> {
 export function refreshIdentity(): Promise<void> {
   noteUninstalledBridge();
   return bridge.refreshIdentity();
+}
+
+export function identityRead(fresh: boolean): Promise<IdentityRead> {
+  noteUninstalledBridge();
+  return bridge.identityRead(fresh);
+}
+
+export function identityReadRunning(): boolean {
+  noteUninstalledBridge();
+  return bridge.identityReadRunning();
 }
 
 // onAuthenticated signals a just-succeeded passkey sign-in (the engine has set the session cookie).

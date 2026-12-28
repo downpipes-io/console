@@ -42,6 +42,10 @@ export class Router {
   // declined move can put the address bar back where the screen still is.
   private beforePop: ((to: string) => boolean) | null = null;
   private lastUrl: string | null = null;
+  // The number of URL resolutions begun so far. A handler that navigates (a screen that cannot render
+  // and sends the operator elsewhere) starts a second resolution inside the first; comparing this count
+  // before and after a call tells the caller that the screen on display is no longer its own.
+  private resolutions = 0;
 
   constructor() {
     this.useHash = typeof location !== "undefined" && location.protocol === "file:";
@@ -126,8 +130,18 @@ export class Router {
     this.resolve();
   }
 
-  // resolve matches the current URL against the table and runs the handler.
+  // resolutionCount is how many URL resolutions have begun. Read it before and after anything that may
+  // navigate (lib/app-paint.ts) to learn whether another resolution ran in between.
+  resolutionCount(): number {
+    return this.resolutions;
+  }
+
+  // resolve matches the current URL against the table and runs the handler. A handler that navigates
+  // runs the target's whole resolution, afterEach included, before it returns; this resolution is then
+  // stale, and its afterEach is skipped so it cannot set the chrome, the active route or the referrer
+  // for a route the operator has already left.
   private resolve(): void {
+    const serial = ++this.resolutions;
     this.lastUrl = this.useHash ? location.hash : location.pathname + location.search + location.hash;
     const { path, query } = this.current();
     for (const route of this.routes) {
@@ -135,14 +149,14 @@ export class Router {
       if (params) {
         const match: RouteMatch = { pattern: route.pattern, params, query, path };
         route.handler(match);
-        if (this.onChange) this.onChange(match);
+        if (serial === this.resolutions && this.onChange) this.onChange(match);
         return;
       }
     }
     if (this.fallback) {
       const match: RouteMatch = { pattern: "*", params: {}, query, path };
       this.fallback(match);
-      if (this.onChange) this.onChange(match);
+      if (serial === this.resolutions && this.onChange) this.onChange(match);
     }
   }
 }
