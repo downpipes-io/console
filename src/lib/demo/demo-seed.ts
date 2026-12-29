@@ -269,7 +269,7 @@ export function buildSeed(now: number): DemoWorld {
   // ---------------------------------------------------------------------------------------------
   // The Northwind fleet covering all NINE Cloudflare source types the engine backs up (the full backup
   // estate): the general ledger (D1), the payments store (KV), the customer statements bucket (R2), the
-  // Cloudflare account configuration (cf-config, 313 zone + account surfaces), the payment-gateway secrets
+  // Cloudflare account configuration (cf-config, 309 zone + account surfaces), the payment-gateway secrets
   // (Secrets Store), the edge Workers (account-scoped), the training videos (Stream, bytes included), the
   // product imagery (Images, bytes included) and the container registry (Artifact Registry). The data pipes
   // and the account-scoped media pipes each fan out to the primary AND the replica (destinationIds index 0 =

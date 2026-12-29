@@ -44,6 +44,7 @@ import {
 import type { ChannelKind, DownpipeState, NotifyChannel, NotifyChannelInput, NotifyEvent, NotifyRule, NotifyScope, Severity } from "../src/api.ts";
 import { ruleDeliversNowhere } from "../src/screens/notifications/rules.ts";
 import { downpipeScopeIsMissing } from "../src/screens/notifications/shared.ts";
+import { EVENT_MIN_ENGINE, engineKnowsEvent, restrictEventsToEngine } from "../src/screens/notifications/engine-events.ts";
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { engineRoots } from "./engine-path.ts";
@@ -373,6 +374,7 @@ const EXPECTED_SEVERITY: Record<NotifyEvent, Severity> = {
   "retention-armed-alone": "warning",
   "scim-owner-demoted": "warning",
   "update-available": "warning",
+  "update-unconfirmed": "warning",
   "auth-credential-change": "warning",
   "backup-success": "info",
   "restore-test-pass": "info",
@@ -392,6 +394,44 @@ const EXPECTED_SEVERITY: Record<NotifyEvent, Severity> = {
 };
 for (const def of NOTIFY_EVENTS) {
   eq(`severity of ${def.event}`, def.severity, EXPECTED_SEVERITY[def.event]);
+}
+// update-unconfirmed (engine: an update kept without a singing canary that three scheduled canary reads
+// did not confirm) is offered in the rule picker at warning with its own label.
+{
+  const unconfirmed = NOTIFY_EVENTS.find((e) => (e.event as string) === "update-unconfirmed");
+  ok("update-unconfirmed is offered in the rule picker", unconfirmed !== undefined);
+  eq("update-unconfirmed label", unconfirmed?.label, "Update unconfirmed");
+  eq("update-unconfirmed severity", unconfirmed?.severity, "warning");
+  eq("update-unconfirmed has no peak severity", unconfirmed?.peak, undefined);
+}
+// The rule form offers only the events the connected engine knows. A 0.3.9 engine refuses "update-unconfirmed"
+// at rule save ("unknown event"), so the row is hidden on an engine before 0.3.11 and when no release is known.
+{
+  eq("update-unconfirmed is first offered at engine 0.3.11", EVENT_MIN_ENGINE["update-unconfirmed"], "0.3.11");
+  eq("no other event is limited to a newer engine", Object.keys(EVENT_MIN_ENGINE), ["update-unconfirmed"]);
+  eq("engine 0.3.9 does not know update-unconfirmed", engineKnowsEvent("update-unconfirmed", "0.3.9"), false);
+  eq("engine 0.3.10 does not know it", engineKnowsEvent("update-unconfirmed", "0.3.10"), false);
+  eq("engine 0.3.11 knows it", engineKnowsEvent("update-unconfirmed", "0.3.11"), true);
+  eq("engine 0.3.13 knows it", engineKnowsEvent("update-unconfirmed", "0.3.13"), true);
+  eq("engine 1.0.0 knows it (major compares first)", engineKnowsEvent("update-unconfirmed", "1.0.0"), true);
+  eq("an engine that reports no release does not get the event", engineKnowsEvent("update-unconfirmed", null), false);
+  eq("a release string with no number does not get the event", engineKnowsEvent("update-unconfirmed", "not reported"), false);
+  eq("an event with no entry is known to engine 0.3.9", engineKnowsEvent("update-available", "0.3.9"), true);
+  eq("and when no release is known", engineKnowsEvent("update-available", null), true);
+  const rows = NOTIFY_EVENTS.map((def) => ({ def, checkbox: { el: { hidden: false } } }));
+  const hiddenNow = (): string[] => rows.filter((r) => r.checkbox.el.hidden).map((r) => r.def.event);
+  restrictEventsToEngine(rows, null, "0.3.9");
+  eq("on engine 0.3.9 exactly update-unconfirmed is hidden", hiddenNow(), ["update-unconfirmed"]);
+  restrictEventsToEngine(rows, null, "0.3.11");
+  eq("on engine 0.3.11 no row is hidden", hiddenNow(), []);
+  restrictEventsToEngine(rows, null, null);
+  eq("with no release known the row is hidden", hiddenNow(), ["update-unconfirmed"]);
+  restrictEventsToEngine(rows, null, "0.3.13");
+  eq("a later answer from the engine shows the row again", hiddenNow(), []);
+  restrictEventsToEngine(rows, { events: ["update-unconfirmed"] }, "0.3.9");
+  eq("a rule that already names the event keeps its row on any engine", hiddenNow(), []);
+  restrictEventsToEngine(rows, { events: "all" }, "0.3.9");
+  eq("a rule over all events does not keep the row", hiddenNow(), ["update-unconfirmed"]);
 }
 // The three events an emitter can raise above the base carry that peak, and no other event claims one:
 // posture-regression and run-at-risk-eviction reach critical, restore-applied reaches warning on a shortfall.

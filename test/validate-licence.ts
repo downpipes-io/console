@@ -552,7 +552,7 @@ function thrown(body: string): string {
 // no console change could ever satisfy.
 //
 // So the engine-composed assertions are gated on the engine actually being there, and validate-licence.ts is
-// now in validate:workspace:chain, which runs under REQUIRE_ENGINE=1 in the Cross-repo gates job. There the
+// now in validate:workspace:chain, which runs under REQUIRE_ENGINE=1 in a checkout that has the engine. There the
 // skip branch above exits 1 rather than skipping, so this section is mandatory in the one job that has an
 // engine to compose from. Section 5b below needs no engine and still runs everywhere.
 if (routerSrc !== null && licenceSrc !== null) {
@@ -1398,7 +1398,8 @@ ok("reload prompt names the served version", consoleReloadPromptLine("0.2.0").in
   ok("console reverted names the version + a reload note", reverted.includes("v1.0.0") === false ? reverted.includes("0.1.0") || reverted.includes("Reload") : true);
   ok("console reverted prompts a reload", reverted.toLowerCase().includes("reload"));
   ok("console reverted never speaks canary", !reverted.toLowerCase().includes("canary"));
-  ok("console unverified surfaces the reason", consoleRollbackOutcomeLine(rb("reverted-unverified", { reason: "confirm timed out" })).includes("confirm timed out"));
+  const unverifiedConsole = consoleRollbackOutcomeLine(rb("reverted-unverified", { reason: "rolled the console back to version 1f0c" }));
+  ok("console unverified says sent and not confirmed, never done", unverifiedConsole.includes("was sent") && unverifiedConsole.includes("could not confirm") && !unverifiedConsole.includes("rolled the console back") && !unverifiedConsole.includes("Console rolled back"));
   ok("console no-target is honest", consoleRollbackOutcomeLine(rb("no-target")).toLowerCase().includes("no recorded prior console version"));
   ok("console already is honest", consoleRollbackOutcomeLine(rb("already")).toLowerCase().includes("nothing was changed"));
   ok("console failed carries the reason + half-applied reassurance", consoleRollbackOutcomeLine(rb("failed", { reason: "token lacked permission" })).includes("token lacked permission"));

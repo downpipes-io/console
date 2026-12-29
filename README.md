@@ -51,8 +51,13 @@ Validators drive real behaviour rather than mocks where it matters: the key cere
 The console deploys to your own account on a custom domain (never a `workers.dev` address), typically behind Cloudflare Access:
 
 ```bash
-npx wrangler deploy
+git clone --branch v0.2.11 https://github.com/downpipes-io/console
+cd console && npm ci
+npx wrangler login
+npm run deploy
 ```
+
+`--branch v0.2.11` selects the console release tag. `npm run deploy` needs Node.js 22.18 or later (on the 23 line, 23.6 or later). It builds the bundle, runs the checks that guard your keys in the browser, and then deploys with Wrangler. The [deploy guide](https://docs.downpipes.io/operations/deploy) names the release tag for the engine and for the console.
 
 This repository ships one Wrangler config, `wrangler.toml`: edit it and deploy from it for your console.
 

@@ -14,6 +14,7 @@ import { isUnauthorised, isStepUpRequired } from "../../lib/errors.ts";
 import { field, validateForm, type Field } from "../../components/field.ts";
 import { toast } from "../../components/toast.ts";
 import { surfacePendingChange } from "../../lib/pending-change-toast.ts";
+import { getEngine } from "../../lib/store.ts";
 import type { EngineClient, DownpipeState, NotifyChannel, NotifyRule, Severity } from "../../api.ts";
 import {
   NOTIFY_EVENTS,
@@ -22,6 +23,7 @@ import {
   buildRuleInputFrom,
   errText,
 } from "./shared.ts";
+import { restrictEventsToEngine } from "./engine-events.ts";
 
 // One event row: its definition and the checkbox handle. The severity warning and the
 // builder read these.
@@ -53,6 +55,18 @@ export interface RuleFormControls {
   channelChecklist: HTMLElement;
   refreshScope: () => void;
   refreshEventsMode: () => void;
+}
+
+// An engine refuses a rule that names an event its release does not know, so rows for such events stay hidden
+// until the connected engine reports a release that knows them. When the release cannot be read they stay
+// hidden, and every other event is offered as before. This is a function of its own, apart from the form
+// builder, because it starts work that finishes after the form is built and that work is not a busy state.
+function offerEventsForEngine(checks: ReadonlyArray<EventCheck>, existing: NotifyRule | null): void {
+  restrictEventsToEngine(checks, existing, null);
+  void getEngine()
+    ?.status()
+    .then((s) => restrictEventsToEngine(checks, existing, s.engineVersion))
+    .catch(() => undefined);
 }
 
 // Build every control for the add/edit-rule form, wired so the downpipe picker and event
@@ -197,6 +211,8 @@ export function buildRuleFormControls(existing: NotifyRule | null, channels: Not
     downpipeHost.replaceChildren(scopeKindField.value() === "downpipe" ? downpipeSelectField.el : h("span"));
   };
   scopeKindField.control.addEventListener("change", refreshScope);
+
+  offerEventsForEngine(eventChecks, existing);
 
   return {
     scopeKindField,

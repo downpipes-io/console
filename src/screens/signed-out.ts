@@ -7,8 +7,8 @@
 //
 // Same-origin next-URL guard is the standard path-only check. The render-time
 // navigate(..., { replace: true }) is the established pattern (common.ts requireEngine);
-// the minimal body below renders only for the instant before the route change (and as an
-// honest fallback if navigation is somehow suppressed).
+// the shell does not mount the minimal body below once the route has changed (lib/app-paint.ts),
+// so it shows only as an honest fallback if navigation is somehow suppressed.
 //
 // No palette actions: the screen has no authenticated engine context and no role.
 // Zero-actions is the correct export here.

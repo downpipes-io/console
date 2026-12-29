@@ -438,9 +438,8 @@ export interface UpdateSettledOutcome {
   artefactSha384?: string;
   readback?: UpdateReadbackRecord;
   // component (multi-component updates, ADDITIVE): names which component this outcome settled ("engine",
-  // or absent on every legacy record; "console" on a record read off `lastConsole`). Not read by this
-  // console today (the slot itself, `last` vs `lastConsole`, already says which component); carried in the
-  // type because the engine writes it (scheduler-do-records.ts UpdateLast.component).
+  // or absent on every legacy record; "console" on a record read off `lastConsole`). Read on `history`
+  // entries, which carry both components; on `last` and `lastConsole` the slot already says which.
   component?: string;
 }
 
@@ -486,6 +485,9 @@ export interface UpdateStatusRecord {
   // have no way to recognise it as settled (see recordedSettleOutcome's `component` parameter). Absent =
   // no console component has ever settled here.
   lastConsole?: null | UpdateSettledOutcome;
+  // history is the engine's bounded ring of settled outcomes, both components, newest last. The console reads
+  // it to name the release behind a console version id (consoleReleaseOf). Absent on an engine before it.
+  history?: UpdateSettledOutcome[];
   // rollbackNeeded is set when the HOURLY CANARY found a promoted-but-unsettled new version
   // UNHEALTHY: the engine cannot auto-roll-back unattended (it deliberately holds no deploy credential), so it
   // records that a ONE-CLICK rollback is needed. The console surfaces it as an URGENT rollback prompt. It is

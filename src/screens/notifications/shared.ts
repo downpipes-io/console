@@ -173,7 +173,7 @@ export function buildRuleInputFrom(v: RuleFormValues): { input: NotifyRuleInput 
 }
 
 // The closed NotifyEvent set, labelled, with the base severity each carries (the engine's severityOf,
-// notify-routing.ts), so the rule form and the events cell share one list. All 23 engine events are
+// notify-routing.ts), so the rule form and the events cell share one list. All engine events are
 // listed: leaving one out would mean a customer could not build a rule targeting it individually. See
 // NotifyEvent (../../api/types/notifications.ts) for the per-event severity source.
 //
@@ -201,6 +201,7 @@ export const NOTIFY_EVENTS: ReadonlyArray<{ event: NotifyEvent; label: string; s
   { event: "retention-armed-alone", label: "Scheduled prune armed alone", severity: "warning" },
   { event: "scim-owner-demoted", label: "Owner demoted by SCIM", severity: "warning" },
   { event: "update-available", label: "Update available", severity: "warning" },
+  { event: "update-unconfirmed", label: "Update unconfirmed", severity: "warning" },
   { event: "auth-credential-change", label: "Sign-in credential change", severity: "warning" },
   { event: "backup-success", label: "Backup success", severity: "info" },
   { event: "restore-test-pass", label: "Restore test passed", severity: "info" },
